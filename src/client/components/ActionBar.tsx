@@ -9,6 +9,7 @@ interface ActionBarProps {
 
 export function ActionBar({ view, onAction }: ActionBarProps) {
   const [showChowPicker, setShowChowPicker] = useState(false);
+  const [showReadyPicker, setShowReadyPicker] = useState(false);
 
   const legal = view.legalActions;
   const mySeat = view.viewerSeat;
@@ -32,8 +33,10 @@ export function ActionBar({ view, onAction }: ActionBarProps) {
     (a): a is Extract<PlayerAction, { type: 'chow' }> => a.type === 'chow',
   );
   const passAction = legal.find((a) => a.type === 'pass');
+  const readyActions = legal.filter((a): a is Extract<PlayerAction, { type: 'declare_ready' }> => a.type === 'declare_ready');
+  const uniqueReady = [...new Map(readyActions.map(a => [tileKindOf(a.tile), a])).values()];
 
-  if (!winAction && !kongAction && !pungAction && chowActions.length === 0 && !passAction) {
+  if (!winAction && !kongAction && !pungAction && chowActions.length === 0 && !passAction && !uniqueReady.length) {
     return null;
   }
 
@@ -67,7 +70,24 @@ export function ActionBar({ view, onAction }: ActionBarProps) {
         </div>
       )}
 
+      {showReadyPicker && uniqueReady.length > 0 && (
+        <div className="chow-picker">
+          <span className="chow-picker-label">選擇宣告後打出的牌（宣告後鎖牌）</span>
+          <div className="chow-groups">
+            {uniqueReady.map(action => <button type="button" key={action.tile}
+              className="chow-choice-btn" onClick={() => { setShowReadyPicker(false); onAction(action); }}>
+              <TileBadge kind={tileKindOf(action.tile)} size="sm" />
+            </button>)}
+          </div>
+        </div>
+      )}
       <div className="action-bar">
+        {uniqueReady.length > 0 && (
+          <button type="button" className="act-btn" aria-expanded={showReadyPicker}
+            onClick={() => setShowReadyPicker(v => !v)}>
+            咪幾 · {mySeat === view.dealer ? '天聽' : '地聽'}
+          </button>
+        )}
         {chowActions.length === 1 && (
           <div className="oct-wrap oct-glow-coral">
             <button

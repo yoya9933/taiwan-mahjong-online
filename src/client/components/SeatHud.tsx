@@ -157,6 +157,7 @@ export function SeatHud({
                 <div className="seat-name-row">
                   <strong>{seat === mySeat ? `${displayName} (你)` : displayName}</strong>
                   {isDealer && <span className="dealer-chip">莊</span>}
+                  {p.readyDeclaration && <span className="dealer-chip">{p.readyDeclaration === 'heavenly' ? '天聽' : '地聽'}</span>}
                 </div>
                 <div className="seat-score-row">
                   <span className="coin-dot" aria-hidden="true" />

@@ -6,6 +6,7 @@ import {
   isFlower,
   projectViewForSeat,
   resolveClaimTimeout,
+  settleRound,
   STANDARD_TW16_CONFIG,
   tileKindOf,
   TOTAL_TILE_COUNT,
@@ -348,5 +349,61 @@ describe('reducer and Taiwan 16-tile rules', () => {
     const overView = projectViewForSeat(overState, 0);
     expect(overView.players[1].hand).toBeDefined();
     expect(overView.players[1].melds[0].tiles).toEqual(kongIds);
+  });
+});
+
+
+describe('first-turn wins and ready declaration', () => {
+  const fiveChows = [0,1,2,3,4,5,6,7,8,9,10,11,18,19,20];
+
+  it('scores heavenly and earthly self-draw only before the winner discards', () => {
+    for (const seat of [0, 1] as const) {
+      const hands: [TileKind[], TileKind[], TileKind[], TileKind[]] = [[], [], [], []];
+      hands[seat] = [...fiveChows, 27, 27];
+      const state = makeControlledState(hands);
+      state.turn = seat;
+      state.lastDrawnTile = state.players[seat].hand.at(-1)!;
+      const result = applyAction(state, { type: 'win_self', seat }).state;
+      const id = seat === 0 ? 'heavenly_win' : 'earthly_win';
+      expect(settleRound(result).winners[0].breakdown.items.some(item => item.id === id)).toBe(true);
+      state.actionLog.push({ type: 'discard', seat, tile: 100 });
+      const later = applyAction(state, { type: 'win_self', seat }).state;
+      expect(settleRound(later).winners[0].breakdown.items.some(item => item.id === id)).toBe(false);
+    }
+  });
+
+  it('scores human win separately for each winner in a multiple win', () => {
+    const state = makeControlledState([[27], [...fiveChows, 27], [...fiveChows, 27], []]);
+    state.actionLog.push({ type: 'discard', seat: 2, tile: 100 });
+    let next = applyAction(state, { type: 'discard', seat: 0, tile: state.players[0].hand[0] }).state;
+    next = applyAction(next, { type: 'win_discard', seat: 1 }).state;
+    next = applyAction(next, { type: 'win_discard', seat: 2 }).state;
+    expect(next.result?.earlyWinBySeat).toEqual({ 1: 'human' });
+    expect(settleRound(next).winners.map(w => w.breakdown.items.some(i => i.id === 'human_win'))).toEqual([true,false]);
+  });
+
+  it('declares only a legal waiting hand, exposes the declaration, and locks subsequent discards', () => {
+    const state = makeControlledState([[...fiveChows, 27, 28], [], [], []]);
+    const tile = state.players[0].hand.at(-1)!;
+    const declaration = { type: 'declare_ready', seat: 0, tile } as const;
+    expect(getLegalActions(state, 0)).toContainEqual(declaration);
+    const next = applyAction(state, declaration).state;
+    expect(next.players[0].readyDeclaration).toBe('heavenly');
+    expect(projectViewForSeat(next, 1).players[0].readyDeclaration).toBe('heavenly');
+    next.turn = 0;
+    next.phase = 'self_action';
+    next.pendingClaim = null;
+    const drawn = next.wall[next.wallHead++];
+    next.players[0].hand.push(drawn);
+    next.lastDrawnTile = drawn;
+    const legal = getLegalActions(next, 0);
+    expect(legal.filter(a => a.type === 'discard')).toEqual([{ type: 'discard', seat: 0, tile: drawn }]);
+    expect(legal.some(a => a.type === 'declare_ready' || a.type.startsWith('kong_'))).toBe(false);
+  });
+
+  it('rejects late or interrupted ready declarations', () => {
+    const state = makeControlledState([[...fiveChows, 27, 28], [], [], []]);
+    state.players[1].melds.push({ kind: 'pung', tiles: [112,113,114] });
+    expect(getLegalActions(state, 0).some(a => a.type === 'declare_ready')).toBe(false);
   });
 });

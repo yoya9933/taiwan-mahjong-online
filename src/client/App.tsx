@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { tileKindOf, type PlayerAction, type PlayerView, type TileId } from '../engine';
+import { isSameAction, tileKindOf, type PlayerAction, type PlayerView, type TileId } from '../engine';
 import { DEFAULT_AUTO_PLAY, getAutoAction } from './autoPlay';
 import { AutoPlayMenu } from './components/AutoPlayMenu';
 import { bgmEngine } from './audio/bgmEngine';
@@ -38,6 +38,7 @@ export function App() {
   const activeIsDealing = isOnlinePlaying ? online.isDealing : single.isDealing;
   const dispatch = isOnlinePlaying ? online.dispatchAction : single.dispatchAction;
   const activeDispatch = useCallback((action: PlayerAction) => {
+    if (!activeView?.legalActions.some(legal => isSameAction(legal, action))) return;
     submittedViewRef.current = activeView;
     dispatch(action);
   }, [activeView, dispatch]);

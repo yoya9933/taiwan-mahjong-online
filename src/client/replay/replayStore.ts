@@ -56,6 +56,8 @@ export function describeAction(
   switch (action.type) {
     case 'discard':
       return `${actor} 打出 ${tileLabel(tileKindOf(action.tile))}`;
+    case 'declare_ready':
+      return `${actor} 宣告咪幾，打出 ${tileLabel(tileKindOf(action.tile))}`;
     case 'chow':
       return `${actor} 吃牌`;
     case 'pung':

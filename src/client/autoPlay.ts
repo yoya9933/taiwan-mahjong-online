@@ -25,6 +25,6 @@ export function getAutoAction(view: PlayerView, options: AutoPlayOptions): Playe
 
   if (!options.drawDiscard || view.turn !== view.viewerSeat || view.lastDrawnTile === null) return;
   // Let the player decide whether to kong; after chow/pung there may be no drawn tile.
-  if (legal.some(action => action.type === 'kong_added' || action.type === 'kong_concealed')) return;
+  if (legal.some(action => action.type === 'kong_added' || action.type === 'kong_concealed' || action.type === 'declare_ready')) return;
   return legal.find(action => action.type === 'discard' && action.tile === view.lastDrawnTile);
 }

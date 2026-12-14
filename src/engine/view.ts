@@ -40,6 +40,7 @@ export function projectViewForSeat(state: RoundState, viewerSeat: Seat): PlayerV
       flowers: [...p.flowers],
       discards: [...p.discards],
       furitenUntilDraw: (showHand && p.furitenUntilDraw),
+      readyDeclaration: p.readyDeclaration,
     };
   }) as [PublicPlayerView, PublicPlayerView, PublicPlayerView, PublicPlayerView];
 

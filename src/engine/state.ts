@@ -12,6 +12,9 @@ export interface Meld {
   claimedTile?: TileId;
 }
 
+export type ReadyDeclaration = 'heavenly' | 'earthly';
+export type EarlyWin = 'heavenly' | 'earthly' | 'human';
+
 export interface PlayerState {
   seat: Seat;
   hand: TileId[];
@@ -19,12 +22,14 @@ export interface PlayerState {
   flowers: TileId[];
   discards: TileId[];
   furitenUntilDraw: boolean;
+  readyDeclaration?: ReadyDeclaration;
 }
 
 export type Phase = 'self_action' | 'claim_window' | 'round_over';
 
 export type SelfAction =
   | { type: 'discard'; seat: Seat; tile: TileId }
+  | { type: 'declare_ready'; seat: Seat; tile: TileId }
   | { type: 'win_self'; seat: Seat }
   | { type: 'kong_concealed'; seat: Seat; tiles: [TileId, TileId, TileId, TileId] }
   | { type: 'kong_added'; seat: Seat; tile: TileId };
@@ -57,6 +62,7 @@ export interface RoundResult {
   winningTile?: TileId;
   isKongDraw?: boolean;
   isLastTile?: boolean;
+  earlyWinBySeat?: Partial<Record<Seat, EarlyWin>>;
 }
 
 export type GameEvent =
@@ -64,6 +70,7 @@ export type GameEvent =
   | { type: 'tile_drawn'; seat: Seat; fromTail: boolean }
   | { type: 'flower_replaced'; seat: Seat; flower: TileId }
   | { type: 'tile_discarded'; seat: Seat; tile: TileId }
+  | { type: 'ready_declared'; seat: Seat; declaration: ReadyDeclaration }
   | { type: 'meld_declared'; seat: Seat; kind: MeldKind; tiles: TileId[]; fromSeat?: Seat }
   | { type: 'player_passed'; seat: Seat }
   | { type: 'claimed_win'; winners: Seat[]; fromSeat: Seat; tile: TileId; isRobKong: boolean }
@@ -119,6 +126,7 @@ export interface PublicPlayerView {
   flowers: TileId[];
   discards: TileId[];
   furitenUntilDraw: boolean;
+  readyDeclaration?: ReadyDeclaration;
 }
 
 export interface PlayerView {

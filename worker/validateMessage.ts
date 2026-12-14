@@ -31,6 +31,7 @@ function validAction(action: unknown): boolean {
   const validTile = (value: unknown) => isInteger(value, 0, TOTAL_TILE_COUNT - 1);
   switch (action.type) {
     case 'discard':
+    case 'declare_ready':
     case 'kong_added':
       return onlyKeys(action, 'type', 'seat', 'tile') && validTile(action.tile);
     case 'chow':

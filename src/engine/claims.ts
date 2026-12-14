@@ -68,7 +68,7 @@ export function getClaimOptionsForSeat(
     }
   }
 
-  if (kind === 'rob_kong') {
+  if (kind === 'rob_kong' || player.readyDeclaration) {
     return actions;
   }
 
