@@ -32,6 +32,7 @@ export interface RoomSnapshot {
   matchFormat?: MatchFormat;
   matchStats?: MatchStats;
   matchComplete?: boolean;
+  spectatorCount?: number;
   roundNumber: number;
   seats: [RoomSeatInfo, RoomSeatInfo, RoomSeatInfo, RoomSeatInfo];
   turnDeadline: number | null;
@@ -39,7 +40,7 @@ export interface RoomSnapshot {
 }
 
 export type C2SMessage =
-  | { t: 'join'; name: string; characterId: string; token?: string }
+  | { t: 'join'; name: string; characterId: string; token?: string; spectate?: boolean }
   | { t: 'sit'; seat: Seat }
   | { t: 'update_character'; characterId: string }
   | { t: 'update_config'; rulePreset: RulePresetKey; botDifficulty: BotDifficulty; matchFormat?: MatchFormat }

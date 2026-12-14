@@ -509,7 +509,7 @@ export function MahjongTableCanvas({
       // The local tile starts at its actual former hand position. Other seats
       // use only public seat anchors, not any concealed tile position.
       const relative = (seat - mySeat + 4) % 4;
-      const source = relative === 0 ? prevHandPosRef.current.get(tile)
+      const source = relative === 0 ? (curView.spectator ? project(0, 0.86) : prevHandPosRef.current.get(tile))
         : relative === 1 ? project(0.86, 0)
         : relative === 2 ? project(0, -0.86)
         : project(-0.86, 0);
@@ -873,10 +873,10 @@ export function MahjongTableCanvas({
       }
     }
 
-    const rawHand = curView.hand;
+    const rawHand = curView.spectator && curView.phase === 'round_over' ? p0.hand ?? [] : curView.hand;
     const isHumanDiscardTurn =
-      !curIsDealing && curView.phase === 'self_action' && curView.turn === mySeat;
-    const isHumanActiveTurn = curView.phase === 'self_action' && curView.turn === mySeat;
+      !curView.spectator && !curIsDealing && curView.phase === 'self_action' && curView.turn === mySeat;
+    const isHumanActiveTurn = !curView.spectator && curView.phase === 'self_action' && curView.turn === mySeat;
     const drawnTileId =
       isHumanActiveTurn &&
       curView.lastDrawnTile !== null &&
@@ -891,13 +891,22 @@ export function MahjongTableCanvas({
     // Anchor tile size and left edge to the full (standing + 1 drawn slot) budget so
     // drawing/discarding (16 <-> 17 tiles) NEVER resizes or shifts the standing hand!
     const standingSlots = Math.max(1, 16 - p0.melds.length * 3);
-    const fullSlotCount = Math.max(standingSlots + 1, hand.length);
+    const fullSlotCount = Math.max(standingSlots + 1, hand.length, curView.spectator ? p0.handCount : 0);
     const layout = getHandLayout(W, H, fullSlotCount, trayWidth);
     const handDims = { w: layout.tileW, h: layout.tileH, depth: Math.max(4, Math.round(layout.tileW * 0.14)) };
     if (hasBottomRightTray && layout.trayAbove) {
       const fit = Math.min(1, (W - 16) / trayWidth);
       p0Tray.scale.set(fit);
       p0Tray.position.set(W - 8 - trayWidth * fit, layout.topY - trayHeight * fit - 22);
+    }
+
+    if (curView.spectator && curView.phase !== 'round_over') {
+      for (let i = 0; i < p0.handCount; i++) {
+        const back = createTopStandingBackTile(handDims.w, handDims.h);
+        const slot = layout.position(i, i >= standingSlots);
+        back.position.set(slot.x, slot.y);
+        boardLayer.addChild(back);
+      }
     }
 
     // Reset previous hand positions on a brand-new deal round

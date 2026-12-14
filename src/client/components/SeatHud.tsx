@@ -14,6 +14,7 @@ interface SeatHudProps {
   roomCode?: string | null;
   roundNumber: number;
   matchFormat?: MatchFormat;
+  spectatorCount?: number;
   bgmEnabled: boolean;
   sfxEnabled: boolean;
   voiceEnabled: boolean;
@@ -56,6 +57,7 @@ export function SeatHud({
   roomCode,
   roundNumber,
   matchFormat,
+  spectatorCount,
   bgmEnabled,
   sfxEnabled,
   voiceEnabled,
@@ -79,6 +81,8 @@ export function SeatHud({
               <span className="divider">|</span>
             </>
           )}
+          {view.spectator && <span className="match-format-chip">觀戰</span>}
+          {!!spectatorCount && <span className="match-format-chip" title="觀戰人數">觀 {spectatorCount}</span>}
           {matchFormat && matchFormat !== 'free' && <span className="match-format-chip">{MATCH_FORMATS[matchFormat].split('（')[0]}</span>}
           <span className="plaque-wind">
             {WIND_LABELS[view.prevailingWind]}風第 {roundNumber} 局
@@ -159,7 +163,7 @@ export function SeatHud({
 
               <div className="seat-info">
                 <div className="seat-name-row">
-                  <strong>{seat === mySeat ? `${displayName} (你)` : displayName}</strong>
+                  <strong>{!view.spectator && seat === mySeat ? `${displayName} (你)` : displayName}</strong>
                   {isDealer && <span className="dealer-chip">莊</span>}
                   {p.readyDeclaration && <span className="dealer-chip">{p.readyDeclaration === 'heavenly' ? '天聽' : '地聽'}</span>}
                 </div>

@@ -46,7 +46,7 @@ async function join(name) {
   }
   send({ t: 'join', name, characterId: 'lin-qinghe' });
   const welcome = await waitFor(message => message.t === 'welcome');
-  return { send, waitFor, seat: welcome.seat, name: welcome.room.seats[welcome.seat].name };
+  return { send, waitFor, seat: welcome.seat, name: welcome.seat === null ? name : welcome.room.seats[welcome.seat].name };
 }
 try {
   const host = await join('Host');
@@ -81,6 +81,15 @@ try {
   assert.deepEqual(hostStamp, { t: 'stamp', seat: guest.seat, stampId: 'nice' });
   assert.deepEqual(guestStamp, hostStamp);
   console.log('PASS: two-way public table stamp, no private fields');
+  const watcher = await join('Watcher');
+  assert.equal(watcher.seat, null);
+  const spectatorState = await watcher.waitFor(message => message.t === 'state');
+  assert.equal(spectatorState.view.spectator, true);
+  assert.deepEqual(spectatorState.view.hand, []);
+  assert.deepEqual(spectatorState.view.legalActions, []);
+  assert(spectatorState.view.players.every(player => player.hand === undefined));
+  assert.equal(spectatorState.replay, null);
+  console.log('PASS: live spectator receives no private hands or legal actions');
   await sleep(Math.max(0, 12_000 - (Date.now() - thinkingStarted)));
   host.send({ t: 'action', seq: a.seq, action: discard });
   await host.waitFor(message => message.t === 'state' && message.events.some(

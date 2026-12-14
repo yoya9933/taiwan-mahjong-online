@@ -21,7 +21,7 @@ export class RoomDO extends DurableObject {
     // Re-hydrate hibernated sockets
     for (const ws of this.ctx.getWebSockets()) {
       const tags = this.ctx.getTags(ws);
-      if (tags.length > 0) {
+      if (tags.length > 0 && ws.readyState === WebSocket.OPEN) {
         this.sockets.set(tags[0], ws);
       }
     }
@@ -76,7 +76,8 @@ export class RoomDO extends DurableObject {
       if (activeSockets.length >= MAX_CONNECTIONS) {
         // At most four sockets own seats. Reclaim an unjoined connection
         // rather than letting silent sockets prevent a legitimate join.
-        const seatedIds = new Set(ctrl.exportState().seats.map(seat => seat.clientId));
+        const data = ctrl.exportState();
+        const seatedIds = new Set([...data.seats.map(seat => seat.clientId), ...(data.spectatorClientIds ?? [])]);
         const unjoined = activeSockets.find(ws => !seatedIds.has(this.ctx.getTags(ws)[0]));
         if (!unjoined) {
           return Response.json({ error: '房間連線數已達上限' }, { status: 429 });

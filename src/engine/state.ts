@@ -131,6 +131,7 @@ export interface PublicPlayerView {
 
 export interface PlayerView {
   viewerSeat: Seat;
+  spectator?: boolean;
   dealer: Seat;
   dealerStreak: number;
   prevailingWind: Wind;

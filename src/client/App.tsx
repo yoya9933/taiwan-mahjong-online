@@ -38,10 +38,11 @@ export function App() {
   const activeIsDealing = isOnlinePlaying ? online.isDealing : single.isDealing;
   const dispatch = isOnlinePlaying ? online.dispatchAction : single.dispatchAction;
   const activeDispatch = useCallback((action: PlayerAction) => {
-    if (!activeView?.legalActions.some(legal => isSameAction(legal, action))) return;
+    if (activeView?.spectator || (isOnlinePlaying && online.status !== 'connected') ||
+        !activeView?.legalActions.some(legal => isSameAction(legal, action))) return;
     submittedViewRef.current = activeView;
     dispatch(action);
-  }, [activeView, dispatch]);
+  }, [activeView, dispatch, isOnlinePlaying, online.status]);
   const setActiveSelectedTileId = isOnlinePlaying
     ? online.setSelectedTileId
     : single.setSelectedTileId;
@@ -271,9 +272,10 @@ export function App() {
         onToggleBgm={single.toggleBgm}
         onToggleSfx={single.toggleSfx}
         onToggleVoice={single.toggleVoice}
-        autoPlayMenu={<AutoPlayMenu options={autoPlay} onChange={setAutoPlay} />}
+        autoPlayMenu={view.spectator ? undefined : <AutoPlayMenu options={autoPlay} onChange={setAutoPlay} />}
+        spectatorCount={isOnlinePlaying ? online.room?.spectatorCount : undefined}
         stamps={isOnlinePlaying && online.status === 'connected' && online.room?.phase === 'playing' ? online.stamps : undefined}
-        onSendStamp={isOnlinePlaying && online.status === 'connected' && online.room?.phase === 'playing' ? online.sendStamp : undefined}
+        onSendStamp={isOnlinePlaying && !view.spectator && online.status === 'connected' && online.room?.phase === 'playing' ? online.sendStamp : undefined}
         onLeave={activeLeave}
       />
 
@@ -287,7 +289,7 @@ export function App() {
         <TenpaiHintBar selectedTileId={focusTileId} tenpaiHints={activeTenpaiHints} />
       )}
 
-      {!activeIsDealing && <ActionBar view={view} onAction={activeDispatch} />}
+      {!activeIsDealing && !view.spectator && <ActionBar view={view} onAction={activeDispatch} />}
 
       {!isPlayingWinAnim && (
         <CalloutBanner callout={activeCallout} characters={activeCharacters} />

@@ -7,6 +7,7 @@ import {
   getLegalActions,
   projectViewForSeat,
   projectEventsForSeat,
+  projectSpectatorView,
   resolveClaimTimeout,
   settleRound,
   STANDARD_TW16_CONFIG,
@@ -31,6 +32,7 @@ import type {
 import { isStampId, STAMP_COOLDOWN_MS, type StampId } from '../src/shared/stamps';
 import { emptyMatchStats, isMatchComplete, isMatchFormat, recordMatchRound, type MatchFormat, type MatchStats } from '../src/engine/match';
 
+const MAX_SPECTATORS = 8;
 const BOT_NAMES = ['林清禾 (AI)', '陳宇軒 (AI)', '蘇語晴 (AI)', '周明遠 (AI)'] as const;
 const DEFAULT_CHARS = ['lin-qinghe', 'chen-yuxuan', 'su-yuqing', 'zhou-mingyuan'] as const;
 
@@ -68,6 +70,7 @@ export interface PersistedRoomData {
   settlement: RoundSettlement | null;
   // Persist only the cooldown, not a chat history or any additional game actions.
   lastStampAt?: Partial<Record<Seat, number>>;
+  spectatorClientIds?: string[];
 }
 
 function presetToConfig(key: RulePresetKey): RuleConfig {
@@ -104,6 +107,7 @@ export class RoomController {
     this.adapter = adapter;
     if (restored) {
       this.data = restored;
+      this.data.spectatorClientIds = (restored.spectatorClientIds ?? []).filter(id => liveClients.has(id));
       for (const s of this.data.seats) {
         if (s.kind !== 'human') continue;
         if (s.clientId && liveClients.has(s.clientId)) {
@@ -156,6 +160,7 @@ export class RoomController {
       matchFormat: this.data.matchFormat ?? 'free',
       matchStats: this.data.matchStats ?? emptyMatchStats(),
       matchComplete: isMatchComplete(this.data.matchFormat ?? 'free', this.data.roundState),
+      spectatorCount: this.data.spectatorClientIds?.length ?? 0,
       roundNumber: this.data.roundNumber,
       seats: this.data.seats.map((s) => ({
         seat: s.seat,
@@ -172,13 +177,17 @@ export class RoomController {
   }
 
   handleMessage(clientId: string, msg: C2SMessage): void {
+    if (this.data.spectatorClientIds?.includes(clientId) && msg.t !== 'ping' && msg.t !== 'join') {
+      this.adapter.send(clientId, { t: 'error', code: 'SPECTATOR_READ_ONLY', message: '觀戰者不能操作牌局' });
+      return;
+    }
     switch (msg.t) {
       case 'ping':
         this.adapter.send(clientId, { t: 'pong' });
         return;
 
       case 'join':
-        this.handleJoin(clientId, msg.name, msg.characterId, msg.token);
+        this.handleJoin(clientId, msg.name, msg.characterId, msg.token, msg.spectate);
         return;
 
       case 'sit':
@@ -216,6 +225,11 @@ export class RoomController {
   }
 
   handleDisconnect(clientId: string): void {
+    if (this.data.spectatorClientIds?.includes(clientId)) {
+      this.data.spectatorClientIds = this.data.spectatorClientIds.filter(id => id !== clientId);
+      this.broadcastRoom();
+      return;
+    }
     const seat = this.clientToSeat.get(clientId);
     this.clientToSeat.delete(clientId);
     if (seat === undefined) return;
@@ -278,11 +292,12 @@ export class RoomController {
     rawName: string,
     characterId: string,
     token?: string,
+    spectate = false,
   ): void {
     const name = rawName.trim().slice(0, 16) || '雀士';
 
     // A socket may own at most one seat, even if it presents a different token.
-    if (this.clientToSeat.has(clientId)) {
+    if (this.clientToSeat.has(clientId) || this.data.spectatorClientIds?.includes(clientId)) {
       this.adapter.send(clientId, { t: 'error', code: 'ALREADY_JOINED', message: '此連線已加入房間' });
       return;
     }
@@ -315,23 +330,10 @@ export class RoomController {
       }
     }
 
-    // New join during waiting phase
-    if (this.data.phase !== 'waiting') {
-      this.adapter.send(clientId, {
-        t: 'error',
-        code: 'ROOM_IN_PROGRESS',
-        message: '對局已開始，無法加入新座位',
-      });
-      return;
-    }
-
+    // A fifth visitor, or a visitor to a live match, receives only a public view.
     const empty = this.data.seats.find((s) => s.kind === 'empty');
-    if (!empty) {
-      this.adapter.send(clientId, {
-        t: 'error',
-        code: 'ROOM_FULL',
-        message: '房間已滿',
-      });
+    if (spectate || this.data.phase !== 'waiting' || !empty) {
+      this.joinSpectator(clientId);
       return;
     }
 
@@ -357,6 +359,18 @@ export class RoomController {
       seat: empty.seat,
       room: this.getSnapshot(),
     });
+    this.broadcastRoom();
+  }
+
+  private joinSpectator(clientId: string): void {
+    const spectators = (this.data.spectatorClientIds ??= []);
+    if (spectators.length >= MAX_SPECTATORS) {
+      this.adapter.send(clientId, { t: 'error', code: 'SPECTATORS_FULL', message: '觀戰席已滿' });
+      return;
+    }
+    spectators.push(clientId);
+    this.adapter.send(clientId, { t: 'welcome', token: '', seat: null, room: this.getSnapshot() });
+    if (this.data.roundState) this.sendGameState(clientId, null, []);
     this.broadcastRoom();
   }
 
@@ -702,6 +716,7 @@ export class RoomController {
         this.adapter.send(player.clientId, message);
       }
     }
+    for (const id of this.data.spectatorClientIds ?? []) this.adapter.send(id, message);
   }
 
   private broadcastRoom(): void {
@@ -711,19 +726,21 @@ export class RoomController {
         this.adapter.send(s.clientId, { t: 'room', room });
       }
     }
+    for (const id of this.data.spectatorClientIds ?? []) this.adapter.send(id, { t: 'room', room });
   }
 
   private broadcastGameState(events: GameEvent[]): void {
     for (const s of this.data.seats) {
       if (s.kind === 'human' && s.clientId) this.sendGameState(s.clientId, s.seat, events);
     }
+    for (const id of this.data.spectatorClientIds ?? []) this.sendGameState(id, null, events);
   }
 
-  private sendGameState(clientId: string, seat: Seat, events: GameEvent[]): void {
+  private sendGameState(clientId: string, seat: Seat | null, events: GameEvent[]): void {
     const state = this.data.roundState;
     if (!state) return;
     const replay =
-      state.phase === 'round_over'
+      state.phase === 'round_over' && seat !== null
         ? {
             seed: state.rngSeed,
             dealer: state.dealer,
@@ -736,7 +753,7 @@ export class RoomController {
       t: 'state',
       seq: this.data.seq,
       room: this.getSnapshot(),
-      view: projectViewForSeat(state, seat),
+      view: seat === null ? projectSpectatorView(state) : projectViewForSeat(state, seat),
       events: projectEventsForSeat(events, seat, state.phase === 'round_over'),
       settlement: this.data.settlement,
       replay,

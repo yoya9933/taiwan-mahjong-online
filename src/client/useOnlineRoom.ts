@@ -249,12 +249,12 @@ export function useOnlineRoom() {
   }, []);
 
   const connectSocket = useCallback(
-    (roomCode: string, name: string, characterId: string, token?: string) => {
+    (roomCode: string, name: string, characterId: string, token?: string, spectate = false) => {
       closeSocket();
       setStamps({});
       manualLeaveRef.current = false;
       setError(null);
-      setStatus(token ? 'reconnecting' : 'connecting');
+      setStatus(token || spectate ? 'reconnecting' : 'connecting');
 
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${proto}//${window.location.host}/api/rooms/${roomCode.toUpperCase()}/ws`;
@@ -262,6 +262,7 @@ export function useOnlineRoom() {
       wsRef.current = ws;
 
       let welcomed = false;
+      let watching = false;
       let lastHeartbeatTick = Date.now();
       let pendingPingAt: number | null = null;
       ws.onopen = () => {
@@ -284,6 +285,7 @@ export function useOnlineRoom() {
             name,
             characterId,
             token,
+            spectate: spectate || undefined,
           } satisfies C2SMessage),
         );
       };
@@ -299,12 +301,13 @@ export function useOnlineRoom() {
             setError(null);
             setMySeat(msg.seat);
             setRoom(msg.room);
-            writeStoredSession({
-              roomCode: msg.room.roomCode,
-              token: msg.token,
-              name,
-              characterId,
-            });
+            watching = msg.seat === null;
+            if (watching) {
+              if (readStoredSession()?.roomCode === msg.room.roomCode) writeStoredSession(null);
+              setLastReplay(null);
+            } else {
+              writeStoredSession({ roomCode: msg.room.roomCode, token: msg.token, name, characterId });
+            }
           } else if (msg.t === 'stamp') {
             if (!welcomed || !Number.isInteger(msg.seat) || msg.seat < 0 || msg.seat > 3 ||
                 !isStampId(msg.stampId)) return;
@@ -434,7 +437,10 @@ export function useOnlineRoom() {
         }
         if (manualLeaveRef.current) return;
         const stored = readStoredSession();
-        if (stored && stored.roomCode === roomCode.toUpperCase()) {
+        if (watching || spectate) {
+          setStatus('reconnecting');
+          reconnectTimerRef.current = window.setTimeout(() => connectSocket(roomCode, name, characterId, undefined, true), 1500);
+        } else if (stored && stored.roomCode === roomCode.toUpperCase()) {
           setStatus('reconnecting');
           reconnectTimerRef.current = window.setTimeout(() => {
             connectSocket(stored.roomCode, stored.name, stored.characterId, stored.token);
@@ -539,7 +545,7 @@ export function useOnlineRoom() {
   const tenpaiHints = useMemo(() => {
     const hints = new Map<TileId, WaitHint[]>();
     if (
-      !playerView ||
+      !playerView || playerView.spectator ||
       playerView.phase !== 'self_action' ||
       playerView.turn !== playerView.viewerSeat
     ) {
@@ -594,7 +600,7 @@ export function useOnlineRoom() {
     activeCallout,
     stamps,
     sendStamp: (stampId: StampId) => {
-      if (status !== 'connected' || room?.phase !== 'playing' || !isStampId(stampId)) return;
+      if (status !== 'connected' || mySeat === null || room?.phase !== 'playing' || !isStampId(stampId)) return;
       soundEngine.unlock();
       sendMessage({ t: 'stamp', stampId });
     },

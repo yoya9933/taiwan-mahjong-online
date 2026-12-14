@@ -79,7 +79,7 @@ export function SettlementModal({
                       <div>
                         <strong>
                           {displayName(w.winnerSeat)}
-                          {w.winnerSeat === mySeat ? '（你）' : ''}
+                          {!view.spectator && w.winnerSeat === mySeat ? '（你）' : ''}
                         </strong>
                         <small className="winner-quote">
                           「{isSelfDraw ? char.quotes.selfDraw : char.quotes.winDiscard}」
@@ -158,7 +158,7 @@ export function SettlementModal({
                   {char.portraitUrl && <img src={char.portraitUrl} alt={char.name} />}
                   <span>
                     {displayName(seat)}
-                    {seat === mySeat ? ' (你)' : ''}
+                    {!view.spectator && seat === mySeat ? ' (你)' : ''}
                   </span>
                 </div>
                 <span className={delta > 0 ? 'pos' : delta < 0 ? 'neg' : 'neutral'}>

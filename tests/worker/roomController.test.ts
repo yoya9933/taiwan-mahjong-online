@@ -408,3 +408,56 @@ describe('table stamp authorization and throttling', () => {
     expect(received.filter(m => m.t === 'stamp')).toHaveLength(2);
   });
 });
+
+
+describe('read-only spectator seats', () => {
+  const join = { t: 'join', name: 'Player', characterId: 'lin-qinghe' } as const;
+
+  it('admits a fifth visitor without a seat token and publishes no private hand or legal action', () => {
+    const h = createHarness();
+    for (const client of ['a','b','c','d']) h.controller.handleMessage(client, join);
+    h.controller.handleMessage('watcher', join);
+    expect(h.getLastWelcome('watcher')?.seat).toBeNull();
+    expect(h.getLastWelcome('watcher')?.token).toBe('');
+    expect(h.controller.getSnapshot().spectatorCount).toBe(1);
+    for (const client of ['b','c','d']) h.controller.handleMessage(client, { t: 'ready', ready: true });
+    h.controller.handleMessage('a', { t: 'start_match' });
+    const packet = h.getLastState('watcher')!;
+    expect(packet.view.spectator).toBe(true);
+    expect(packet.view.hand).toEqual([]);
+    expect(packet.view.lastDrawnTile).toBeNull();
+    expect(packet.view.legalActions).toEqual([]);
+    expect(packet.view.players.every(player => player.hand === undefined)).toBe(true);
+    expect(packet.replay).toBeNull();
+    const before = structuredClone(h.controller.exportState());
+    h.controller.handleMessage('watcher', { t: 'action', seq: packet.seq, action: { type: 'discard', seat: 0, tile: 0 } });
+    h.controller.handleMessage('watcher', { t: 'stamp', stampId: 'nice' });
+    h.controller.handleMessage('watcher', { t: 'start_match' });
+    expect(h.getErrors('watcher').every(error => error.code === 'SPECTATOR_READ_ONLY')).toBe(true);
+    expect(h.controller.exportState()).toEqual(before);
+    h.controller.handleDisconnect('watcher');
+    expect(h.controller.getSnapshot().spectatorCount).toBe(0);
+  });
+
+  it('redacts all concealed kongs for a live spectator and preserves existing player perspectives', () => {
+    const h = createHarness();
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('a', { t: 'start_match' });
+    h.controller.handleMessage('watcher', join);
+    const data = h.controller.exportState();
+    let fixture = createRound({ seed: 'spectator-kong-0', dealer: 0 }).state;
+    for (let i = 1; i < 5000 && !getLegalActions(fixture, 0).some(a => a.type === 'kong_concealed'); i++) {
+      fixture = createRound({ seed: 'spectator-kong-' + i, dealer: 0 }).state;
+    }
+    const action = getLegalActions(fixture, 0).find(a => a.type === 'kong_concealed');
+    if (!action || action.type !== 'kong_concealed') throw new Error('No kong fixture');
+    data.roundState = fixture;
+    h.controller.handleMessage('a', { t: 'action', seq: data.seq, action });
+    const watcher = h.getLastState('watcher')!;
+    expect(watcher.view.players[0].melds[0].tiles).toEqual([null,null,null,null]);
+    expect(watcher.events.find(e => e.type === 'meld_declared')).toMatchObject({ tiles: [] });
+    expect(h.getLastState('a')!.view.players[0].melds[0].tiles).toEqual(action.tiles);
+    expect(watcher.view.pendingClaim?.eligibleSeats ?? []).toEqual([]);
+    expect(JSON.stringify(watcher)).not.toContain(fixture.rngSeed);
+  });
+});

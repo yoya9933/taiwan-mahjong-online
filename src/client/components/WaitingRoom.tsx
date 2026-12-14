@@ -49,7 +49,7 @@ export function WaitingRoom({
       <section className="waiting-room-panel">
         <header className="waiting-header">
           <div>
-            <span className="badge">線上對戰等待室 · {humanCount} / 4 人</span>
+            <span className="badge">線上對戰等待室 · {humanCount} / 4 人 · 觀戰 {room.spectatorCount ?? 0} 人</span>
             <h1>房號：{room.roomCode}</h1>
           </div>
           <div className="waiting-header-actions">
@@ -87,6 +87,7 @@ export function WaitingRoom({
                     <button
                       type="button"
                       className="btn-sit"
+                      disabled={mySeat === null}
                       onClick={() => onSit(s.seat)}
                     >
                       切換至此座位
@@ -163,7 +164,7 @@ export function WaitingRoom({
         </div>
 
         <footer className="waiting-footer">
-          {isHost ? (
+          {mySeat === null ? <span className="waiting-host-note">觀戰席 · 等待房主開始對局</span> : isHost ? (
             <button type="button" className="btn-start" onClick={onStartMatch}>
               開始對局（空位補 AI）
             </button>
