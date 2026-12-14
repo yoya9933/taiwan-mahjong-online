@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { BotDifficulty } from '../../ai';
+import { MATCH_FORMATS, type MatchFormat } from '../../engine/match';
 import { soundEngine } from '../audio/soundEngine';
 import { CHARACTERS, getCharacterById } from '../characters';
 import type { MatchSettings, RulePresetKey } from '../useSinglePlayerGame';
@@ -41,6 +42,7 @@ export function LobbyScreen({
   const [playerCharacterId, setPlayerCharacterId] = useState(initialSettings.playerCharacterId);
   const [difficulty, setDifficulty] = useState<BotDifficulty>(initialSettings.difficulty);
   const [rulePreset, setRulePreset] = useState<RulePresetKey>(initialSettings.rulePreset);
+  const [matchFormat, setMatchFormat] = useState<MatchFormat>(initialSettings.matchFormat ?? 'free');
   const [nickname, setNickname] = useState('玩家');
   const [roomCodeInput, setRoomCodeInput] = useState('');
 
@@ -219,6 +221,12 @@ export function LobbyScreen({
                 </div>
               </div>
 
+              <label className="match-format-select">
+                <span>對局賽制</span>
+                <select value={matchFormat} onChange={e => setMatchFormat(e.target.value as MatchFormat)}>
+                  {Object.entries(MATCH_FORMATS).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+                </select>
+              </label>
               <footer className="lobby-footer">
                 {onOpenReplayList && (
                   <button
@@ -235,7 +243,7 @@ export function LobbyScreen({
                   onClick={() => {
                     soundEngine.unlock();
                     soundEngine.playTileSelect();
-                    onStartMatch({ playerCharacterId, difficulty, rulePreset });
+                    onStartMatch({ playerCharacterId, difficulty, rulePreset, matchFormat });
                   }}
                 >
                   <span>開桌對局</span>

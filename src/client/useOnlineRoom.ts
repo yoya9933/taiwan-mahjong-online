@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BotDifficulty } from '../ai';
+import type { MatchFormat } from '../engine/match';
 import {
   getWaitingTiles,
   REGULAR_KIND_COUNT,
@@ -418,7 +419,9 @@ export function useOnlineRoom() {
       };
 
       ws.onerror = () => {
-        setError('連線至線上房間失敗，請確認已啟動 Cloudflare Worker (npm run dev:cloudflare)');
+        setError(import.meta.env.DEV
+          ? '連線失敗，請確認已啟動本地 Worker（npm run dev:cloudflare）'
+          : '無法連線至對戰伺服器，請檢查網路狀態或稍後再試。');
       };
 
       ws.onclose = () => {
@@ -466,7 +469,9 @@ export function useOnlineRoom() {
       try {
         const res = await fetch('/api/rooms', { method: 'POST' });
         if (!res.ok) {
-          throw new Error('建立房間失敗，請確認後端 Worker 正在執行');
+          throw new Error(import.meta.env.DEV
+            ? '建立房間失敗，請確認本地 Worker 正在執行'
+            : '暫時無法建立房間，請稍後再試。');
         }
         const { roomCode } = (await res.json()) as { roomCode: string };
         connectSocket(roomCode, name, characterId);
@@ -605,8 +610,8 @@ export function useOnlineRoom() {
     toggleReady: (ready: boolean) => sendMessage({ t: 'ready', ready }),
     updateCharacter: (characterId: string) =>
       sendMessage({ t: 'update_character', characterId }),
-    updateConfig: (rulePreset: RulePresetKey, botDifficulty: BotDifficulty) =>
-      sendMessage({ t: 'update_config', rulePreset, botDifficulty }),
+    updateConfig: (rulePreset: RulePresetKey, botDifficulty: BotDifficulty, matchFormat?: MatchFormat) =>
+      sendMessage({ t: 'update_config', rulePreset, botDifficulty, matchFormat }),
     startMatch: () => sendMessage({ t: 'start_match' }),
     nextRound: () => sendMessage({ t: 'next_round' }),
     dispatchAction,

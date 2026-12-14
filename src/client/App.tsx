@@ -210,6 +210,9 @@ export function App() {
   const activeTenpaiHints = isOnlinePlaying ? online.tenpaiHints : single.tenpaiHints;
   const activeCallout = isOnlinePlaying ? online.activeCallout : single.activeCallout;
   const activeSettlement = isOnlinePlaying ? online.settlement : single.settlement;
+  const activeMatchFormat = isOnlinePlaying ? online.room?.matchFormat ?? 'free' : single.settings.matchFormat ?? 'free';
+  const activeMatchComplete = isOnlinePlaying ? online.room?.matchComplete : single.matchComplete;
+  const activeMatchStats = isOnlinePlaying ? online.room?.matchStats : single.matchStats;
   const activeLeave = isOnlinePlaying ? online.leaveRoom : single.leaveToLobby;
   const activeNextRound = isOnlinePlaying ? online.nextRound : single.nextRound;
   const activeLastReplay = isOnlinePlaying ? online.lastReplay : single.lastReplay;
@@ -261,6 +264,7 @@ export function App() {
         seatNames={activeSeatNames}
         roundNumber={activeRoundNumber}
         roomCode={activeRoomCode}
+        matchFormat={activeMatchFormat}
         bgmEnabled={single.bgmEnabled}
         sfxEnabled={single.sfxEnabled}
         voiceEnabled={single.voiceEnabled}
@@ -307,6 +311,7 @@ export function App() {
           characters={activeCharacters}
           seatNames={activeSeatNames}
           canAdvance={canAdvance}
+          matchStats={activeMatchComplete ? activeMatchStats : undefined}
           onOpenReplay={activeLastReplay ? () => setActiveReplay(activeLastReplay) : undefined}
           onNextRound={activeNextRound}
           onLeave={activeLeave}

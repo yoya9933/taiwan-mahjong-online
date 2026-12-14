@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { BotDifficulty } from '../../ai';
 import type { Seat } from '../../engine';
+import { MATCH_FORMATS, type MatchFormat } from '../../engine/match';
 import type { RoomSnapshot, RulePresetKey } from '../../shared/protocol';
 import { getCharacterById } from '../characters';
 
@@ -10,7 +11,7 @@ interface WaitingRoomProps {
   error: string | null;
   onSit: (seat: Seat) => void;
   onToggleReady: (ready: boolean) => void;
-  onUpdateConfig: (rulePreset: RulePresetKey, botDifficulty: BotDifficulty) => void;
+  onUpdateConfig: (rulePreset: RulePresetKey, botDifficulty: BotDifficulty, matchFormat?: MatchFormat) => void;
   onStartMatch: () => void;
   onLeave: () => void;
 }
@@ -125,12 +126,19 @@ export function WaitingRoom({
 
         <div className="waiting-config-bar">
           <label>
+            <span>對局賽制</span>
+            <select disabled={!isHost} value={room.matchFormat ?? 'free'}
+              onChange={e => onUpdateConfig(room.rulePreset, room.botDifficulty, e.target.value as MatchFormat)}>
+              {Object.entries(MATCH_FORMATS).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+          <label>
             <span>規則模板</span>
             <select
               disabled={!isHost}
               value={room.rulePreset}
               onChange={(e) =>
-                onUpdateConfig(e.target.value as RulePresetKey, room.botDifficulty)
+                onUpdateConfig(e.target.value as RulePresetKey, room.botDifficulty, room.matchFormat)
               }
             >
               <option value="standard">標準台灣 16 張</option>
@@ -144,7 +152,7 @@ export function WaitingRoom({
               disabled={!isHost}
               value={room.botDifficulty}
               onChange={(e) =>
-                onUpdateConfig(room.rulePreset, e.target.value as BotDifficulty)
+                onUpdateConfig(room.rulePreset, e.target.value as BotDifficulty, room.matchFormat)
               }
             >
               <option value="easy">簡單</option>

@@ -22,6 +22,7 @@ import {
   type TileKind,
   type Wind,
 } from '../engine';
+import { emptyMatchStats, isMatchComplete, recordMatchRound, type MatchFormat } from '../engine/match';
 import { bgmEngine } from './audio/bgmEngine';
 import { soundEngine } from './audio/soundEngine';
 import { assignTableCharacters, type CharacterProfile } from './characters';
@@ -33,6 +34,7 @@ export interface MatchSettings {
   playerCharacterId: string;
   difficulty: BotDifficulty;
   rulePreset: RulePresetKey;
+  matchFormat?: MatchFormat;
 }
 
 export interface CalloutInfo {
@@ -183,6 +185,7 @@ export function useSinglePlayerGame() {
     20000, 20000, 20000, 20000,
   ]);
   const [roundNumber, setRoundNumber] = useState(1);
+  const [matchStats, setMatchStats] = useState(emptyMatchStats);
   const [roundState, setRoundState] = useState<RoundState | null>(null);
   const [activeCallout, setActiveCallout] = useState<CalloutInfo | null>(null);
   const [selectedTileId, setSelectedTileId] = useState<TileId | null>(null);
@@ -290,6 +293,7 @@ export function useSinglePlayerGame() {
     roundStateRef.current = state;
     setSettings(nextSettings);
     setScores([20000, 20000, 20000, 20000]);
+    setMatchStats(emptyMatchStats());
     setRoundNumber(1);
     setRoundState(state);
     setLastDiscard(null);
@@ -369,6 +373,7 @@ export function useSinglePlayerGame() {
     const roundKey = `${roundState.rngSeed}:${roundNumber}`;
     if (settledRoundKeyRef.current === roundKey) return;
     settledRoundKeyRef.current = roundKey;
+    setMatchStats(previous => recordMatchRound(previous, settlement, roundState.result?.loser));
 
     setScores((prev) => {
       const next: [number, number, number, number] = [
@@ -508,7 +513,7 @@ export function useSinglePlayerGame() {
 
   const nextRound = useCallback(() => {
     const cur = roundStateRef.current;
-    if (!cur || !cur.result) return;
+    if (!cur || !cur.result || isMatchComplete(settings.matchFormat ?? 'free', cur)) return;
     soundEngine.unlock();
     if (calloutTimerRef.current !== null) {
       window.clearTimeout(calloutTimerRef.current);
@@ -543,7 +548,7 @@ export function useSinglePlayerGame() {
     setSelectedTileId(null);
     setDealEpoch((e) => e + 1);
     setIsDealing(true);
-  }, [roundNumber]);
+  }, [roundNumber, settings.matchFormat]);
 
   return {
     inGame,
@@ -553,6 +558,8 @@ export function useSinglePlayerGame() {
     roundState,
     playerView,
     settlement,
+    matchStats,
+    matchComplete: isMatchComplete(settings.matchFormat ?? 'free', roundState),
     seatCharacters,
     activeCallout,
     selectedTileId,

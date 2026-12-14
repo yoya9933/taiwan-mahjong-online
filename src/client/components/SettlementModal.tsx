@@ -6,6 +6,7 @@ import {
   type Seat,
 } from '../../engine';
 import type { CharacterProfile } from '../characters';
+import { rankMatch, type MatchStats } from '../../engine/match';
 import { TileBadge } from './TileBadge';
 
 interface SettlementModalProps {
@@ -15,6 +16,7 @@ interface SettlementModalProps {
   characters: [CharacterProfile, CharacterProfile, CharacterProfile, CharacterProfile];
   seatNames?: [string, string, string, string];
   canAdvance?: boolean;
+  matchStats?: MatchStats;
   onOpenReplay?: () => void;
   onNextRound: () => void;
   onLeave: () => void;
@@ -27,6 +29,7 @@ export function SettlementModal({
   characters,
   seatNames,
   canAdvance = true,
+  matchStats,
   onOpenReplay,
   onNextRound,
   onLeave,
@@ -167,6 +170,24 @@ export function SettlementModal({
           })}
         </div>
 
+        {matchStats && (
+          <section className="match-awards" aria-label="最終排名">
+            <h2>對局完賽 · 最終排名</h2>
+            <div className="match-podium">
+              {rankMatch(scores, matchStats).map(row => (
+                <article key={row.seat} className={`match-rank rank-${row.rank}`}>
+                  <span className="match-rank-number">第 {row.rank} 名</span>
+                  {characters[row.seat].portraitUrl && <img src={characters[row.seat].portraitUrl} alt="" />}
+                  <strong>{displayName(row.seat)}</strong>
+                  <b>{row.score.toLocaleString()}</b>
+                  <small>胡牌率 {row.rounds ? Math.round(row.wins / row.rounds * 100) : 0}%</small>
+                  <small>自摸 {row.selfDraws} · 放槍 {row.dealIns}</small>
+                  <small>最高 {row.maxTai} 台</small>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
         <footer className="settlement-footer">
           <button type="button" className="btn-secondary" onClick={onLeave}>
             返回大廳
@@ -176,13 +197,13 @@ export function SettlementModal({
               觀看本局牌譜
             </button>
           )}
-          {canAdvance ? (
+          {!matchStats && (canAdvance ? (
             <button type="button" className="btn-start" onClick={onNextRound}>
               繼續下一局
             </button>
           ) : (
             <span className="waiting-host-note">等待房主開啟下一局...</span>
-          )}
+          ))}
         </footer>
       </section>
     </div>

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { MATCH_FORMATS, type MatchFormat } from '../../engine/match';
 import { tileKindOf, type MeldKind, type PlayerView, type Seat } from '../../engine';
 import type { CharacterProfile } from '../characters';
 import { TileBadge } from './TileBadge';
@@ -12,6 +13,7 @@ interface SeatHudProps {
   seatNames?: [string, string, string, string];
   roomCode?: string | null;
   roundNumber: number;
+  matchFormat?: MatchFormat;
   bgmEnabled: boolean;
   sfxEnabled: boolean;
   voiceEnabled: boolean;
@@ -53,6 +55,7 @@ export function SeatHud({
   seatNames,
   roomCode,
   roundNumber,
+  matchFormat,
   bgmEnabled,
   sfxEnabled,
   voiceEnabled,
@@ -76,6 +79,7 @@ export function SeatHud({
               <span className="divider">|</span>
             </>
           )}
+          {matchFormat && matchFormat !== 'free' && <span className="match-format-chip">{MATCH_FORMATS[matchFormat].split('（')[0]}</span>}
           <span className="plaque-wind">
             {WIND_LABELS[view.prevailingWind]}風第 {roundNumber} 局
           </span>

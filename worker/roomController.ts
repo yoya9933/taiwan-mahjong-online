@@ -29,6 +29,7 @@ import type {
 } from '../src/shared/protocol';
 
 import { isStampId, STAMP_COOLDOWN_MS, type StampId } from '../src/shared/stamps';
+import { emptyMatchStats, isMatchComplete, isMatchFormat, recordMatchRound, type MatchFormat, type MatchStats } from '../src/engine/match';
 
 const BOT_NAMES = ['林清禾 (AI)', '陳宇軒 (AI)', '蘇語晴 (AI)', '周明遠 (AI)'] as const;
 const DEFAULT_CHARS = ['lin-qinghe', 'chen-yuxuan', 'su-yuqing', 'zhou-mingyuan'] as const;
@@ -52,6 +53,8 @@ export interface PersistedRoomData {
   phase: RoomPhase;
   rulePreset: RulePresetKey;
   botDifficulty: BotDifficulty;
+  matchFormat?: MatchFormat;
+  matchStats?: MatchStats;
   roundNumber: number;
   seq: number;
   dealer: Seat;
@@ -150,6 +153,9 @@ export class RoomController {
       phase: this.data.phase,
       rulePreset: this.data.rulePreset,
       botDifficulty: this.data.botDifficulty,
+      matchFormat: this.data.matchFormat ?? 'free',
+      matchStats: this.data.matchStats ?? emptyMatchStats(),
+      matchComplete: isMatchComplete(this.data.matchFormat ?? 'free', this.data.roundState),
       roundNumber: this.data.roundNumber,
       seats: this.data.seats.map((s) => ({
         seat: s.seat,
@@ -184,7 +190,7 @@ export class RoomController {
         return;
 
       case 'update_config':
-        this.handleUpdateConfig(clientId, msg.rulePreset, msg.botDifficulty);
+        this.handleUpdateConfig(clientId, msg.rulePreset, msg.botDifficulty, msg.matchFormat);
         return;
 
       case 'ready':
@@ -398,6 +404,7 @@ export class RoomController {
     clientId: string,
     rulePreset: RulePresetKey,
     botDifficulty: BotDifficulty,
+    matchFormat?: MatchFormat,
   ): void {
     if (this.data.phase !== 'waiting') return;
     const seat = this.clientToSeat.get(clientId);
@@ -411,6 +418,7 @@ export class RoomController {
     }
     this.data.rulePreset = rulePreset;
     this.data.botDifficulty = botDifficulty;
+    if (isMatchFormat(matchFormat)) this.data.matchFormat = matchFormat;
     this.broadcastRoom();
   }
 
@@ -459,6 +467,7 @@ export class RoomController {
     }
 
     this.data.roundNumber = 1;
+    this.data.matchStats = emptyMatchStats();
     this.data.dealer = 0;
     this.data.dealerStreak = 0;
     this.data.prevailingWind = 0;
@@ -466,7 +475,8 @@ export class RoomController {
   }
 
   private handleNextRound(clientId: string): void {
-    if (this.data.phase !== 'round_over' || !this.data.roundState?.result) return;
+    if (this.data.phase !== 'round_over' || !this.data.roundState?.result ||
+        isMatchComplete(this.data.matchFormat ?? 'free', this.data.roundState)) return;
     const seat = this.clientToSeat.get(clientId);
     if (seat !== this.data.hostSeat) {
       this.adapter.send(clientId, {
@@ -573,6 +583,7 @@ export class RoomController {
     const state = this.data.roundState!;
     const settlement = settleRound(state);
     this.data.settlement = settlement;
+    this.data.matchStats = recordMatchRound(this.data.matchStats ?? emptyMatchStats(), settlement, state.result?.loser);
     this.data.phase = 'round_over';
     this.data.turnDeadline = null;
     this.data.botDueAt = null;

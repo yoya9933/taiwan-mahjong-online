@@ -124,7 +124,8 @@ export function MahjongTableCanvas({
   const backdropSizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const boardLayerRef = useRef<Container | null>(null);
   const runeRingRef = useRef<Graphics | null>(null);
-  const beaconRef = useRef<{ container: Container; baseY: number } | null>(null);
+  const beaconRef = useRef<{ container: Container; baseX: number; baseY: number; angle: number } | null>(null);
+  const activeDragRef = useRef<number | null>(null);
 
   const dealAnimRef = useRef<DealAnimState | null>(null);
   const handDealItemsRef = useRef<HandDealItem[]>([]);
@@ -302,6 +303,7 @@ export function MahjongTableCanvas({
     handGlideItemsRef.current = [];
     oppDealItemsRef.current = [];
     flowerTraysRef.current = [];
+    activeDragRef.current = null;
     boardLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
 
     const {
@@ -494,7 +496,7 @@ export function MahjongTableCanvas({
     const uTileH = Math.max(compact ? 18 : 31, Math.round(39 * scale));
     const uDepth = Math.max(3, Math.round(4 * scale));
 
-    let latestTileGlobalPos: { x: number; y: number } | null = null;
+    let latestTileGlobalPos: { x: number; y: number; angle: number } | null = null;
     const previousRiver = previousRiverViewRef.current;
     const newlyDiscarded = curAnimateDiscards && !curIsDealing &&
       previousRiver?.epoch === curDealEpoch &&
@@ -550,7 +552,7 @@ export function MahjongTableCanvas({
         river.addChild(container);
         animateDiscard(container, absSeat, tileId, tx, ty, boxW);
         if (isLatest) {
-          latestTileGlobalPos = { x: tx + boxW / 2, y: ty - 8 };
+          latestTileGlobalPos = { x: tx + boxW / 2, y: ty - 5, angle: 0 };
         }
       });
       boardLayer.addChild(river);
@@ -593,7 +595,7 @@ export function MahjongTableCanvas({
         river.addChild(container);
         animateDiscard(container, absSeat, item.tileId, tx, ty, boxW);
         if (isLatest) {
-          latestTileGlobalPos = { x: tx + boxW / 2, y: ty - 8 };
+          latestTileGlobalPos = { x: tx + boxW / 2, y: ty - 5, angle: 0 };
         }
       }
       boardLayer.addChild(river);
@@ -634,7 +636,7 @@ export function MahjongTableCanvas({
         river.addChild(container);
         animateDiscard(container, absSeat, item.tileId, tx, ty, boxW);
         if (isLatest) {
-          latestTileGlobalPos = { x: tx + boxW / 2, y: ty - 8 };
+          latestTileGlobalPos = { x: tx + boxW + 5, y: ty + boxH / 2, angle: Math.PI / 2 };
         }
       }
       boardLayer.addChild(river);
@@ -669,7 +671,7 @@ export function MahjongTableCanvas({
         river.addChild(container);
         animateDiscard(container, absSeat, tileId, tx, ty, boxW);
         if (isLatest) {
-          latestTileGlobalPos = { x: tx + boxW / 2, y: ty - 8 };
+          latestTileGlobalPos = { x: tx - 5, y: ty + boxH / 2, angle: -Math.PI / 2 };
         }
       });
       boardLayer.addChild(river);
@@ -815,11 +817,11 @@ export function MahjongTableCanvas({
         const anchor = project(0.84, -0.85);
         tray.position.set(anchor.x - totalW, anchor.y - totalH * 0.35);
       } else if (relSeat === 3) {
-        const anchor = project(-0.83, 0.62);
-        tray.position.set(anchor.x, anchor.y - totalH + oppMeldH * 0.6);
+        const anchor = project(-0.88, -0.32);
+        tray.position.set(Math.max(8, anchor.x), anchor.y);
       } else {
-        const anchor = project(0.83, 0.52);
-        tray.position.set(anchor.x - totalW, anchor.y - totalH + oppMeldH * 0.6);
+        const anchor = project(0.88, -0.32);
+        tray.position.set(Math.min(W - totalW - 8, anchor.x - totalW), anchor.y);
       }
       if (compact) {
         const fit = Math.min(1, (W - 16) / totalW, H * 0.28 / totalH);
@@ -971,14 +973,23 @@ export function MahjongTableCanvas({
         }
       }
 
-      if (!curIsDealing && isHumanDiscardTurn) {
+      if (!curIsDealing && isHumanDiscardTurn &&
+          curView.legalActions.some(action => action.type === 'discard' && action.tile === tileId)) {
         tile.eventMode = 'static';
         tile.cursor = 'pointer';
 
         let dragStartY: number | null = null;
+        let pointerId: number | null = null;
         let didDragDiscard = false;
+        const resetDrag = () => {
+          if (activeDragRef.current === pointerId) activeDragRef.current = null;
+          pointerId = null;
+          dragStartY = null;
+          if (!didDragDiscard) tile.y = baseY;
+        };
 
-        tile.on('pointerover', () => {
+        tile.on('pointerover', (e) => {
+          if (activeDragRef.current !== null || e.pointerType === 'touch') return;
           hoverCb?.(tileId);
           if (latestPropsRef.current.selectedTileId !== tileId) {
             soundEngine.playTileHover();
@@ -986,30 +997,37 @@ export function MahjongTableCanvas({
           }
         });
 
-        tile.on('pointerout', () => {
+        tile.on('pointerout', (e) => {
+          // Hover updates rebuild the board; suppress them throughout a drag.
+          if (activeDragRef.current !== null || e.pointerType === 'touch') return;
           hoverCb?.(null);
-          dragStartY = null;
-          if (latestPropsRef.current.selectedTileId !== tileId) {
-            tile.y = handY;
-          }
+          tile.y = baseY;
         });
 
         tile.on('pointerdown', (e) => {
+          if (activeDragRef.current !== null) return;
           soundEngine.unlock();
+          pointerId = e.pointerId;
+          activeDragRef.current = pointerId;
           dragStartY = e.global.y;
           didDragDiscard = false;
         });
 
-        tile.on('pointermove', (e) => {
-          if (dragStartY !== null && !didDragDiscard) {
-            const dy = dragStartY - e.global.y;
-            if (dy > 28) {
-              didDragDiscard = true;
-              dragStartY = null;
-              discardCb(tileId);
-            }
+        tile.on('globalpointermove', (e) => {
+          if (pointerId !== e.pointerId || activeDragRef.current !== pointerId ||
+              dragStartY === null || didDragDiscard) return;
+          const dy = dragStartY - e.global.y;
+          tile.y = baseY - Math.min(36, Math.max(0, dy));
+          if (dy > 28) {
+            didDragDiscard = true;
+            resetDrag();
+            discardCb(tileId);
           }
         });
+
+        tile.on('pointerup', (e) => { if (e.pointerId === pointerId) resetDrag(); });
+        tile.on('pointerupoutside', (e) => { if (e.pointerId === pointerId) resetDrag(); });
+        tile.on('pointercancel', (e) => { if (e.pointerId === pointerId) resetDrag(); });
 
         tile.on('pointertap', () => {
           if (didDragDiscard) return;
@@ -1031,7 +1049,7 @@ export function MahjongTableCanvas({
 
     // 8. Floating animated golden-cyan beacon pointer above the latest discarded tile
     if (latestTileGlobalPos && curView.phase !== 'round_over') {
-      const pos: { x: number; y: number } = latestTileGlobalPos;
+      const pos: { x: number; y: number; angle: number } = latestTileGlobalPos;
       const beacon = new Container();
       const bg = new Graphics();
       bg.poly([-7, -14, 7, -14, 0, -2])
@@ -1040,8 +1058,9 @@ export function MahjongTableCanvas({
       bg.circle(0, -17, 3.2).fill(0x5be0e5);
       beacon.addChild(bg);
       beacon.position.set(pos.x, pos.y);
+      beacon.rotation = pos.angle;
       boardLayer.addChild(beacon);
-      beaconRef.current = { container: beacon, baseY: pos.y };
+      beaconRef.current = { container: beacon, baseX: pos.x, baseY: pos.y, angle: pos.angle };
     }
 
     if (dealAnimRef.current) {
@@ -1127,8 +1146,9 @@ export function MahjongTableCanvas({
           runeRingRef.current.rotation += 0.0035;
         }
         if (beaconRef.current) {
-          beaconRef.current.container.y =
-            beaconRef.current.baseY + Math.sin(tickTime * 0.11) * 4;
+          const { container, baseX, baseY, angle } = beaconRef.current;
+          const bob = Math.sin(tickTime * 0.11) * 4;
+          container.position.set(baseX - Math.sin(angle) * bob, baseY + Math.cos(angle) * bob);
         }
 
         if (dealAnimRef.current && !dealAnimRef.current.done) {

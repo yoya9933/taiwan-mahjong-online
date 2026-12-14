@@ -2687,3 +2687,17 @@ body,
   .top-bar-hud:has(.auto-play-menu) .top-bar-controls button,
   .top-bar-hud:has(.auto-play-menu) .top-bar-controls summary { padding: 4px 5px; font-size: .68rem; }
 }
+
+.match-format-select { display:flex; align-items:center; gap:12px; margin:12px 0; color:var(--ivory); }
+.match-format-select select { padding:7px 12px; border-radius:8px; background:#172b3c; color:#f8edd5; border:1px solid #ad8c4e; font-size:16px; }
+.match-format-chip { font-size:.68rem; color:#f2c464; white-space:nowrap; }
+.match-awards { margin-top:18px; border-top:1px solid rgba(242,196,100,.4); padding-top:14px; text-align:center; }
+.match-awards h2 { font-size:1.2rem; color:var(--gold-bright); }
+.match-podium { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-top:12px; }
+.match-rank { display:flex; flex-direction:column; gap:5px; align-items:center; padding:9px 5px; border:1px solid rgba(226,232,240,.3); border-radius:12px; background:#172a3a; overflow:hidden; }
+.match-rank.rank-1 { border-color:#f2c464; background:linear-gradient(#4a3b20,#172a3a); }
+.match-rank img { width:58px; height:66px; object-fit:cover; object-position:top; border-radius:8px; }
+.match-rank-number { color:#f2c464; font-weight:800; }
+.match-rank strong { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.match-rank small { color:#d1d5db; font-size:.72rem; }
+@media(max-width:600px){.match-podium{grid-template-columns:repeat(2,minmax(0,1fr));}}

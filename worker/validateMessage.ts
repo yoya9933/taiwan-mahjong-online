@@ -1,6 +1,7 @@
 import type { C2SMessage } from '../src/shared/protocol';
 import { TOTAL_TILE_COUNT } from '../src/engine/tiles';
 import { isStampId } from '../src/shared/stamps';
+import { isMatchFormat } from '../src/engine/match';
 
 export const MAX_MESSAGE_BYTES = 4096;
 type RecordValue = Record<string, unknown>;
@@ -76,7 +77,8 @@ export function parseClientMessage(raw: string): C2SMessage | null {
       valid = onlyKeys(value, 't', 'characterId') && isCharacter(value.characterId);
       break;
     case 'update_config':
-      valid = onlyKeys(value, 't', 'rulePreset', 'botDifficulty') &&
+      valid = onlyKeys(value, 't', 'rulePreset', 'botDifficulty', 'matchFormat') &&
+        (value.matchFormat === undefined || isMatchFormat(value.matchFormat)) &&
         (value.rulePreset === 'standard' || value.rulePreset === 'casual' || value.rulePreset === 'competitive') &&
         (value.botDifficulty === 'easy' || value.botDifficulty === 'normal' || value.botDifficulty === 'hard');
       break;
