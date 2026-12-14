@@ -61,16 +61,16 @@
   <tbody>
     <tr>
       <td align="center">
-        <img src="public/assets/characters/char_01_lin_qinghe.png" alt="林清禾 - 茶室策士" width="160" />
+        <img src="public/assets/characters/char_01_lin_qinghe.webp" alt="林清禾 - 茶室策士" width="160" />
       </td>
       <td align="center">
-        <img src="public/assets/characters/char_02_chen_yuxuan.png" alt="陳宇軒 - 都會棋手" width="160" />
+        <img src="public/assets/characters/char_02_chen_yuxuan.webp" alt="陳宇軒 - 都會棋手" width="160" />
       </td>
       <td align="center">
-        <img src="public/assets/characters/char_03_su_yuqing.png" alt="蘇語晴 - 櫻華雀姬" width="160" />
+        <img src="public/assets/characters/char_03_su_yuqing.webp" alt="蘇語晴 - 櫻華雀姬" width="160" />
       </td>
       <td align="center">
-        <img src="public/assets/characters/char_04_zhou_mingyuan.png" alt="周明遠 - 翠林宗師" width="160" />
+        <img src="public/assets/characters/char_04_zhou_mingyuan.webp" alt="周明遠 - 翠林宗師" width="160" />
       </td>
     </tr>
     <tr>

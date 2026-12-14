@@ -29,3 +29,9 @@ WebSocket 僅接受最多 4096 UTF-8 bytes 的文字 JSON，每連線 10 秒 60 
 只有持有本局座位 token 的玩家可以 POST /api/rooms/:code/replay?round=N；伺服器只分享目前已結算的權威 RoundState，並產生隨機 128-bit ID。GET /api/replays/:id 可公開讀取，沒有全站列表或未結算牌局讀取接口。分享記錄匿名化真人暱稱，不含房號、token 或內部連線 ID；重複分享同局使用既有 ID。結算畫面建立 ?replay=... 連結並支援直接複製，開啟連結重用既有 ReplayViewer。
 
 正式啟用需建立 Cloudflare D1 資料庫，將真實 database_id 加入 wrangler.jsonc 的 d1_databases，binding 使用 REPLAYS，database_name 使用實際名稱；執行 npx wrangler d1 migrations apply REPLAYS --remote，再以 npm run deploy:cloudflare 部署。未綁定時 API 明確回傳 503，不影響原本本機牌譜。CI 使用獨立本機 D1 綁定與兩個 migrations，不使用正式資料庫。
+
+## 商業體驗整合與桌規
+
+東風戰於東風最後一位莊家輪莊後結束；一將戰於北風最後一位莊家輪莊後結束。連莊及流局留莊沿用現行規則，平分依原座位順序排名。咪幾宣告需首巡無已成立的吃碰槓且合法聽牌，宣告後僅允許摸切與胡牌；天地人胡按胡牌者各自判斷首巡未出牌。觀戰席最多八位、無座位 token、不能進行任何牌局操作，未結算前不提供任何手牌、暗槓內容、私有過水或動作選項。
+
+立繪：四張原創 PNG 由 cwebp -q 82 -resize 600 0 轉換，公開資產合計 5751782 bytes 降至 158458 bytes。轉換端 Git hash 與提交端 Git hash 比對一致；原 PNG 可由歷史提交取得。僅刪除內容完全相同的兩張 docs 角色複本，保留不同內容的牌桌及演出概念圖。
