@@ -41,10 +41,13 @@ jobs:
       - name: Build for GitHub Pages
         run: npx vite build --base=/taiwan-mahjong-online/
 
-      - name: Workers WebSocket idle and turn regression
-        timeout-minutes: 4
+      - name: Workers WebSocket and local D1 regression
+        timeout-minutes: 5
         run: |
-          npx wrangler dev --local --ip 127.0.0.1 --port 8787 > /tmp/mahjong-worker.log 2>&1 &
+          # This ID is only a local test binding, never a production database.
+          node --input-type=module -e 'import fs from "node:fs"; const cfg=JSON.parse(fs.readFileSync("wrangler.jsonc","utf8")); cfg.d1_databases=[{binding:"REPLAYS",database_name:"local-test-replays",database_id:"00000000-0000-0000-0000-000000000001"}]; fs.writeFileSync("wrangler.ci.json",JSON.stringify(cfg));'
+          npx wrangler d1 migrations apply REPLAYS --local --config wrangler.ci.json
+          npx wrangler dev --local --config wrangler.ci.json --ip 127.0.0.1 --port 8787 > /tmp/mahjong-worker.log 2>&1 &
           worker_pid=$!
           trap 'kill "$worker_pid" 2>/dev/null || true; cat /tmp/mahjong-worker.log' EXIT
           node tests/e2e/worker-idle.mjs

@@ -5,32 +5,12 @@ import {
   tileLabel,
   type GameEvent,
   type PlayerAction,
-  type RoundSettlement,
   type RoundState,
-  type RuleConfig,
   type Seat,
-  type Wind,
 } from '../../engine';
 
-export interface ReplayRecord {
-  version: 1;
-  id: string;
-  createdAt: number;
-  mode: 'single' | 'online';
-  roomCode?: string;
-  roundNumber: number;
-  seed: string;
-  dealer: Seat;
-  dealerStreak: number;
-  prevailingWind: Wind;
-  config: RuleConfig;
-  seatNames: [string, string, string, string];
-  seatCharacterIds: [string, string, string, string];
-  scoresBefore: [number, number, number, number];
-  scoresAfter: [number, number, number, number];
-  actions: PlayerAction[];
-  settlement: RoundSettlement;
-}
+import type { ReplayRecord } from '../../shared/replay';
+export type { ReplayRecord } from '../../shared/replay';
 
 export interface ReplayFrame {
   stepIndex: number;

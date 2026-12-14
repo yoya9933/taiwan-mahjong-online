@@ -71,6 +71,7 @@ export interface PersistedRoomData {
   // Persist only the cooldown, not a chat history or any additional game actions.
   lastStampAt?: Partial<Record<Seat, number>>;
   spectatorClientIds?: string[];
+  sharedReplayId?: string;
 }
 
 function presetToConfig(key: RulePresetKey): RuleConfig {
@@ -527,6 +528,7 @@ export class RoomController {
 
     this.data.roundState = state;
     this.data.settlement = null;
+    delete this.data.sharedReplayId;
     this.data.lastDiscard = null;
     this.data.phase = state.phase === 'round_over' ? 'round_over' : 'playing';
     this.data.seq += 1;

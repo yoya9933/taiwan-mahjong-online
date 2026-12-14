@@ -533,6 +533,23 @@ export function useOnlineRoom() {
     setError(null);
   }, [closeSocket]);
 
+  const shareReplay = useCallback(async (): Promise<string> => {
+    const current = roomRef.current;
+    const session = readStoredSession();
+    if (!current || current.phase !== 'round_over' || mySeatRef.current === null ||
+        session?.roomCode !== current.roomCode || !session.token) throw new Error('只有本局玩家可以分享已結算牌譜');
+    const response = await fetch(`/api/rooms/${current.roomCode}/replay?round=${current.roundNumber}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${session.token}` },
+    });
+    const result = await response.json().catch(() => null) as { id?: string; error?: string } | null;
+    if (!response.ok || !result?.id || !/^[a-f0-9]{32}$/.test(result.id)) {
+      throw new Error(result?.error ?? '雲端牌譜暫時無法使用');
+    }
+    const url = new URL(window.location.pathname, window.location.origin);
+    url.searchParams.set('replay', result.id);
+    return url.toString();
+  }, []);
+
   const dispatchAction = useCallback(
     (action: PlayerAction) => {
       soundEngine.unlock();
@@ -620,6 +637,7 @@ export function useOnlineRoom() {
       sendMessage({ t: 'update_config', rulePreset, botDifficulty, matchFormat }),
     startMatch: () => sendMessage({ t: 'start_match' }),
     nextRound: () => sendMessage({ t: 'next_round' }),
+    shareReplay,
     dispatchAction,
   };
 }

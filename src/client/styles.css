@@ -2701,3 +2701,8 @@ body,
 .match-rank strong { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .match-rank small { color:#d1d5db; font-size:.72rem; }
 @media(max-width:600px){.match-podium{grid-template-columns:repeat(2,minmax(0,1fr));}}
+
+.replay-share { margin:14px 0; display:flex; flex-direction:column; align-items:flex-start; gap:7px; }
+.replay-share small { color:#cbd5e1; font-size:.78rem; }
+.replay-share input { width:100%; min-width:0; padding:8px; border-radius:8px; background:#132437; color:#f8edd5; border:1px solid #ad8c4e; box-sizing:border-box; font-size:16px; }
+.shared-replay-notice { position:fixed; z-index:50; top:12px; left:50%; transform:translateX(-50%); max-width:90vw; padding:10px 16px; border-radius:10px; background:#132437; color:#f8edd5; border:1px solid #ad8c4e; }

@@ -2,13 +2,16 @@ import { DurableObject } from 'cloudflare:workers';
 import type { S2CMessage } from '../src/shared/protocol';
 import { MAX_MESSAGE_BYTES, parseClientMessage } from './validateMessage';
 import { RoomController, type PersistedRoomData } from './roomController';
+import type { Env } from './index';
+import { createPublicReplay, storePublicReplay } from './replays';
 
 const STORAGE_KEY = 'room_data';
 const MAX_CONNECTIONS = 16;
 const MESSAGE_LIMIT = 60;
 const MESSAGE_WINDOW_MS = 10_000;
 
-export class RoomDO extends DurableObject {
+export class RoomDO extends DurableObject<Env> {
+  private sharing: { round: number; promise: Promise<string> } | null = null;
   private controller: RoomController | null = null;
   private sockets = new Map<string, WebSocket>();
 
@@ -69,6 +72,44 @@ export class RoomDO extends DurableObject {
 
     if (request.method === 'GET' && url.pathname === '/info') {
       return Response.json({ ok: true, room: ctrl.getSnapshot() });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/share-replay') {
+      const data = ctrl.exportState();
+      const token = request.headers.get('Authorization')?.match(/^Bearer ([^ ]{1,128})$/)?.[1];
+      if (!token || !data.seats.some(s => s.kind === 'human' && s.token === token)) {
+        return Response.json({ error: '只有本局玩家可以分享牌譜' }, { status: 403 });
+      }
+      const expected = Number(url.searchParams.get('round'));
+      if (expected !== data.roundNumber || data.phase !== 'round_over' || data.roundState?.phase !== 'round_over' || !data.settlement) {
+        return Response.json({ error: '只能分享目前已結算的牌局' }, { status: 409 });
+      }
+      const db = this.env.REPLAYS;
+      if (!db) return Response.json({ error: '雲端牌譜尚未啟用' }, { status: 503 });
+      if (data.sharedReplayId) return Response.json({ id: data.sharedReplayId });
+      try {
+        if (this.sharing?.round !== expected) {
+          const id = crypto.randomUUID().replaceAll('-', '');
+          const record = createPublicReplay(data, id, Date.now());
+          if (!record) return Response.json({ error: '牌局尚未結算' }, { status: 409 });
+          const promise = storePublicReplay(db, record, data.rulePreset).then(async () => {
+            if (data.roundNumber === expected && data.phase === 'round_over') {
+              data.sharedReplayId = id;
+              await this.persist();
+            }
+            return id;
+          });
+          this.sharing = { round: expected, promise };
+        }
+        const current = this.sharing;
+        try {
+          return Response.json({ id: await current.promise });
+        } finally {
+          if (this.sharing === current) this.sharing = null;
+        }
+      } catch {
+        return Response.json({ error: '暫時無法分享牌譜，請稍後再試' }, { status: 503 });
+      }
     }
 
     if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {

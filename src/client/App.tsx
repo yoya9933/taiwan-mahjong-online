@@ -14,7 +14,7 @@ import { TenpaiHintBar } from './components/TenpaiHintBar';
 import { TurnPrompt } from './components/TurnPrompt';
 import { WaitingRoom } from './components/WaitingRoom';
 import { WinCelebrationOverlay } from './components/WinCelebrationOverlay';
-import type { ReplayRecord } from './replay/replayStore';
+import { parseReplayJson, type ReplayRecord } from './replay/replayStore';
 import { MahjongTableCanvas } from './table/MahjongTableCanvas';
 import { useOnlineRoom } from './useOnlineRoom';
 import { useSinglePlayerGame } from './useSinglePlayerGame';
@@ -25,6 +25,28 @@ export function App() {
   const [hoveredTileId, setHoveredTileId] = useState<TileId | null>(null);
   const [showReplayList, setShowReplayList] = useState(false);
   const [activeReplay, setActiveReplay] = useState<ReplayRecord | null>(null);
+  const [replayNotice, setReplayNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('replay');
+    if (!id) return;
+    if (!/^[a-f0-9]{32}$/.test(id)) { setReplayNotice('牌譜網址無效'); return; }
+    const controller = new AbortController();
+    setReplayNotice('正在載入公開牌譜…');
+    void (async () => {
+      try {
+        const response = await fetch(`/api/replays/${id}`, { signal: controller.signal });
+        if (!response.ok) throw new Error(response.status === 404 ? '找不到此牌譜' : '暫時無法載入公開牌譜');
+        const replay = parseReplayJson(await response.text());
+        if (controller.signal.aborted) return;
+        setReplayNotice(null);
+        setActiveReplay(replay);
+      } catch (error) {
+        if (!controller.signal.aborted) setReplayNotice(error instanceof Error ? error.message : '牌譜載入失敗');
+      }
+    })();
+    return () => controller.abort();
+  }, []);
   const [finishedWinAnimKey, setFinishedWinAnimKey] = useState<string | null>(null);
   const [autoPlay, setAutoPlay] = useState(DEFAULT_AUTO_PLAY);
   const submittedViewRef = useRef<PlayerView | null>(null);
@@ -151,7 +173,14 @@ export function App() {
 
   // 0. Interactive Replay Playback Mode
   if (activeReplay) {
-    return <ReplayViewer record={activeReplay} onClose={() => setActiveReplay(null)} />;
+    return <ReplayViewer record={activeReplay} onClose={() => {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('replay')) {
+        url.searchParams.delete('replay');
+        window.history.replaceState(null, '', url);
+      }
+      setActiveReplay(null);
+    }} />;
   }
 
   // 1. Online Waiting Room
@@ -177,6 +206,7 @@ export function App() {
         <LobbyScreen
           initialSettings={single.settings}
           onlineError={online.error}
+          replayNotice={replayNotice}
           onlineStatus={online.status}
           onStartMatch={single.startNewMatch}
           onCreateOnlineRoom={online.createRoom}
@@ -315,6 +345,7 @@ export function App() {
           canAdvance={canAdvance}
           matchStats={activeMatchComplete ? activeMatchStats : undefined}
           onOpenReplay={activeLastReplay ? () => setActiveReplay(activeLastReplay) : undefined}
+          onShareReplay={isOnlinePlaying && !view.spectator && online.status === 'connected' ? online.shareReplay : undefined}
           onNextRound={activeNextRound}
           onLeave={activeLeave}
         />

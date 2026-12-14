@@ -23,3 +23,9 @@ WebSocket 僅接受最多 4096 UTF-8 bytes 的文字 JSON，每連線 10 秒 60 
 ## 快捷表情（Stamp）
 
 對局中已入座且在線的真人可發送八種固定表情。客戶端只傳 stampId，伺服器從 socket 座位映射取得發送者，每座位 2.5 秒一則，重連與休眠保留冷卻時間。廣播只含表情 ID 與公開座位，不增加牌局序號、不重置計時器、不進入牌譜；接收端使用既有角色頭像與音效，兩秒後移除氣泡。單元測試涵蓋訊息驗證、未加入連線、頻率限制、重連及休眠，Wrangler E2E 驗證兩名玩家接收同一封包後仍能合法出牌。沒有自由文字聊天或新增外部依賴。
+
+## 雲端公開牌譜
+
+只有持有本局座位 token 的玩家可以 POST /api/rooms/:code/replay?round=N；伺服器只分享目前已結算的權威 RoundState，並產生隨機 128-bit ID。GET /api/replays/:id 可公開讀取，沒有全站列表或未結算牌局讀取接口。分享記錄匿名化真人暱稱，不含房號、token 或內部連線 ID；重複分享同局使用既有 ID。結算畫面建立 ?replay=... 連結並支援直接複製，開啟連結重用既有 ReplayViewer。
+
+正式啟用需建立 Cloudflare D1 資料庫，將真實 database_id 加入 wrangler.jsonc 的 d1_databases，binding 使用 REPLAYS，database_name 使用實際名稱；執行 npx wrangler d1 migrations apply REPLAYS --remote，再以 npm run deploy:cloudflare 部署。未綁定時 API 明確回傳 503，不影響原本本機牌譜。CI 使用獨立本機 D1 綁定與兩個 migrations，不使用正式資料庫。

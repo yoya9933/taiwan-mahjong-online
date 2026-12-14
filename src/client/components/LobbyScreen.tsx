@@ -8,6 +8,7 @@ import type { MatchSettings, RulePresetKey } from '../useSinglePlayerGame';
 interface LobbyScreenProps {
   initialSettings: MatchSettings;
   onlineError?: string | null;
+  replayNotice?: string | null;
   onlineStatus?: 'idle' | 'connecting' | 'connected' | 'reconnecting';
   onStartMatch: (settings: MatchSettings) => void;
   onCreateOnlineRoom: (name: string, characterId: string) => void;
@@ -30,6 +31,7 @@ const PRESETS: Array<{ key: RulePresetKey; label: string; desc: string }> = [
 export function LobbyScreen({
   initialSettings,
   onlineError,
+  replayNotice,
   onlineStatus = 'idle',
   onStartMatch,
   onCreateOnlineRoom,
@@ -65,6 +67,7 @@ export function LobbyScreen({
 
   return (
     <main className="lobby-shell">
+      {replayNotice && <div className="shared-replay-notice" role="status">{replayNotice}</div>}
       <div className="lobby-ambient-glow" aria-hidden="true" />
       <section className="lobby-showcase-layout">
         {/* Left: Anime Character Hero Stage */}
