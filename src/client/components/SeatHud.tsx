@@ -9,8 +9,10 @@ interface SeatHudProps {
   seatNames?: [string, string, string, string];
   roomCode?: string | null;
   roundNumber: number;
+  bgmEnabled: boolean;
   sfxEnabled: boolean;
   voiceEnabled: boolean;
+  onToggleBgm: () => void;
   onToggleSfx: () => void;
   onToggleVoice: () => void;
   onLeave: () => void;
@@ -45,8 +47,10 @@ export function SeatHud({
   seatNames,
   roomCode,
   roundNumber,
+  bgmEnabled,
   sfxEnabled,
   voiceEnabled,
+  onToggleBgm,
   onToggleSfx,
   onToggleVoice,
   onLeave,
@@ -82,9 +86,17 @@ export function SeatHud({
         <div className="top-bar-controls">
           <button
             type="button"
+            className={`btn-audio ${bgmEnabled ? '' : 'is-muted'}`}
+            onClick={onToggleBgm}
+            title={bgmEnabled ? '關閉背景音樂 (B)' : '開啟背景音樂 (B)'}
+          >
+            {bgmEnabled ? '🎵 音樂' : '🎵 關'}
+          </button>
+          <button
+            type="button"
             className={`btn-audio ${sfxEnabled ? '' : 'is-muted'}`}
             onClick={onToggleSfx}
-            title={sfxEnabled ? '關閉音效' : '開啟音效'}
+            title={sfxEnabled ? '關閉音效 (M)' : '開啟音效 (M)'}
           >
             {sfxEnabled ? '🔊 音效' : '🔇 靜音'}
           </button>

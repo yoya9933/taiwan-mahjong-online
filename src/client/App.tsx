@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { tileKindOf, type TileId } from '../engine';
+import { bgmEngine } from './audio/bgmEngine';
 import { ActionBar } from './components/ActionBar';
 import { CalloutBanner } from './components/CalloutBanner';
 import { LobbyScreen } from './components/LobbyScreen';
@@ -10,6 +11,7 @@ import { SettlementModal } from './components/SettlementModal';
 import { TenpaiHintBar } from './components/TenpaiHintBar';
 import { TurnPrompt } from './components/TurnPrompt';
 import { WaitingRoom } from './components/WaitingRoom';
+import { WinCelebrationOverlay } from './components/WinCelebrationOverlay';
 import type { ReplayRecord } from './replay/replayStore';
 import { MahjongTableCanvas } from './table/MahjongTableCanvas';
 import { useOnlineRoom } from './useOnlineRoom';
@@ -21,6 +23,7 @@ export function App() {
   const [hoveredTileId, setHoveredTileId] = useState<TileId | null>(null);
   const [showReplayList, setShowReplayList] = useState(false);
   const [activeReplay, setActiveReplay] = useState<ReplayRecord | null>(null);
+  const [finishedWinAnimKey, setFinishedWinAnimKey] = useState<string | null>(null);
 
   const isOnlinePlaying = Boolean(online.room && online.room.phase !== 'waiting' && online.playerView);
   const isSinglePlaying = !isOnlinePlaying && single.inGame && Boolean(single.playerView);
@@ -34,7 +37,19 @@ export function App() {
     ? online.setSelectedTileId
     : single.setSelectedTileId;
 
-  // Keyboard shortcuts during live match (Left/Right select tile, Enter/Space discard or pass, Esc deselect/pass, M mute)
+  // Auto-start gentle Japanese BGM while at the table (when enabled), fade out in lobby
+  useEffect(() => {
+    if (isInActiveTable && single.bgmEnabled) {
+      bgmEngine.start();
+    } else {
+      bgmEngine.stop();
+    }
+    return () => {
+      bgmEngine.stop();
+    };
+  }, [isInActiveTable, single.bgmEnabled]);
+
+  // Keyboard shortcuts during live match (Left/Right select tile, Enter/Space discard or pass, Esc deselect/pass, M mute SFX, B toggle BGM)
   useEffect(() => {
     if (!isInActiveTable || !activeView || activeIsDealing) return;
 
@@ -44,6 +59,10 @@ export function App() {
 
       if (e.key === 'm' || e.key === 'M') {
         single.toggleSfx();
+        return;
+      }
+      if (e.key === 'b' || e.key === 'B') {
+        single.toggleBgm();
         return;
       }
 
@@ -169,6 +188,11 @@ export function App() {
   const focusTileId = hoveredTileId ?? activeSelectedTileId;
   const highlightKind = !activeIsDealing && focusTileId !== null ? tileKindOf(focusTileId) : null;
 
+  const winAnimKey = activeSettlement
+    ? `${isOnlinePlaying ? `ol:${activeRoomCode}` : 'sp'}:${activeRoundNumber}:${activeSettlement.winType}:${activeSettlement.winners.map((w) => w.winnerSeat).join(',')}`
+    : null;
+  const isPlayingWinAnim = Boolean(activeSettlement && winAnimKey && finishedWinAnimKey !== winAnimKey);
+
   return (
     <div className="table-viewport">
       <MahjongTableCanvas
@@ -206,8 +230,10 @@ export function App() {
         seatNames={activeSeatNames}
         roundNumber={activeRoundNumber}
         roomCode={activeRoomCode}
+        bgmEnabled={single.bgmEnabled}
         sfxEnabled={single.sfxEnabled}
         voiceEnabled={single.voiceEnabled}
+        onToggleBgm={single.toggleBgm}
         onToggleSfx={single.toggleSfx}
         onToggleVoice={single.toggleVoice}
         onLeave={activeLeave}
@@ -225,9 +251,21 @@ export function App() {
 
       {!activeIsDealing && <ActionBar view={view} onAction={activeDispatch} />}
 
-      <CalloutBanner callout={activeCallout} characters={activeCharacters} />
+      {!isPlayingWinAnim && (
+        <CalloutBanner callout={activeCallout} characters={activeCharacters} />
+      )}
 
-      {activeSettlement && (
+      {isPlayingWinAnim && activeSettlement && winAnimKey && (
+        <WinCelebrationOverlay
+          view={view}
+          settlement={activeSettlement}
+          characters={activeCharacters}
+          seatNames={activeSeatNames}
+          onComplete={() => setFinishedWinAnimKey(winAnimKey)}
+        />
+      )}
+
+      {activeSettlement && !isPlayingWinAnim && (
         <SettlementModal
           view={view}
           settlement={activeSettlement}

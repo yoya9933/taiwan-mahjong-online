@@ -15,10 +15,12 @@ export class RoomDO extends DurableObject {
     const code = stored?.roomCode ?? roomCode ?? 'UNKNOWN';
 
     // Re-hydrate hibernated sockets
+    const activeClientIds = new Set<string>();
     for (const ws of this.ctx.getWebSockets()) {
       const tags = this.ctx.getTags(ws);
       if (tags.length > 0) {
         this.sockets.set(tags[0], ws);
+        activeClientIds.add(tags[0]);
       }
     }
 
@@ -41,6 +43,7 @@ export class RoomDO extends DurableObject {
         randomToken: () => crypto.randomUUID(),
       },
       stored ?? null,
+      activeClientIds,
     );
 
     return this.controller;

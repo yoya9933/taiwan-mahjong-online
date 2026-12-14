@@ -120,8 +120,10 @@ export function ReplayViewer({ record, onClose }: ReplayViewerProps) {
         seatNames={record.seatNames}
         roundNumber={record.roundNumber}
         roomCode={record.roomCode ? `牌譜 · ${record.roomCode}` : '牌譜回放'}
+        bgmEnabled={false}
         sfxEnabled={false}
         voiceEnabled={false}
+        onToggleBgm={() => {}}
         onToggleSfx={() => {}}
         onToggleVoice={() => {}}
         onLeave={onClose}

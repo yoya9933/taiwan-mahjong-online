@@ -786,38 +786,8 @@ export function MahjongTableCanvas({
     // 7. Bottom Human Player Hand (viewerSeat) + Bottom-Right Melds & Flowers
     const p0 = curView.players[mySeat];
     const hasBottomRightTray = p0.melds.length > 0 || p0.flowers.length > 0;
-
-    let trayWidth = 0;
-    const p0Tray = new Container();
-    if (hasBottomRightTray) {
-      const p0MeldW = Math.max(26, Math.round(33 * scale));
-      const p0MeldH = Math.max(35, Math.round(45 * scale));
-      for (const meld of p0.melds) {
-        for (const id of meld.tiles) {
-          const { container, boxW } = createOrientedFlatTile(id, p0MeldW, p0MeldH, 5, 0, {
-            sameKindGlow: matchesKind(id),
-          });
-          container.position.set(trayWidth, 0);
-          p0Tray.addChild(container);
-          trayWidth += boxW + 1.5;
-        }
-        trayWidth += 8;
-      }
-      for (const fl of p0.flowers) {
-        const { container, boxW } = createOrientedFlatTile(fl, p0MeldW, p0MeldH, 5, 0);
-        container.position.set(trayWidth, 0);
-        p0Tray.addChild(container);
-        trayWidth += boxW + 1.5;
-      }
-      p0Tray.position.set(
-        W - Math.max(28, 40 * scale) - trayWidth,
-        H - p0MeldH - Math.max(18, 22 * scale),
-      );
-      boardLayer.addChild(p0Tray);
-      if (curIsDealing) {
-        flowerTraysRef.current.push(p0Tray);
-      }
-    }
+    const isPortraitMobile = W < 680 && H > W;
+    const isShortLandscape = H <= 500 && W > H;
 
     const rawHand = curView.hand;
     const isHumanDiscardTurn =
@@ -834,29 +804,105 @@ export function MahjongTableCanvas({
         ? [...rawHand.filter((id) => id !== drawnTileId), drawnTileId]
         : rawHand;
 
+    let trayWidth = 0;
+    let p0MeldH = Math.max(30, Math.round(45 * scale));
+    const p0Tray = new Container();
+    if (hasBottomRightTray) {
+      const p0MeldW = isPortraitMobile
+        ? Math.max(22, Math.round(W * 0.064))
+        : Math.max(24, Math.round(33 * scale));
+      p0MeldH = Math.round(p0MeldW * 1.36);
+      for (const meld of p0.melds) {
+        for (const id of meld.tiles) {
+          const { container, boxW } = createOrientedFlatTile(id, p0MeldW, p0MeldH, 4, 0, {
+            sameKindGlow: matchesKind(id),
+          });
+          container.position.set(trayWidth, 0);
+          p0Tray.addChild(container);
+          trayWidth += boxW + 1.5;
+        }
+        trayWidth += 7;
+      }
+      for (const fl of p0.flowers) {
+        const { container, boxW } = createOrientedFlatTile(fl, p0MeldW, p0MeldH, 4, 0);
+        container.position.set(trayWidth, 0);
+        p0Tray.addChild(container);
+        trayWidth += boxW + 1.5;
+      }
+      if (!isPortraitMobile) {
+        p0Tray.position.set(
+          W - Math.max(16, 40 * scale) - trayWidth,
+          H - p0MeldH - (isShortLandscape ? 8 : Math.max(16, 22 * scale)),
+        );
+        boardLayer.addChild(p0Tray);
+        if (curIsDealing) {
+          flowerTraysRef.current.push(p0Tray);
+        }
+      }
+    }
+
     // Anchor tile size and left edge to the full (standing + 1 drawn slot) budget so
     // drawing/discarding (16 <-> 17 tiles) NEVER resizes or shifts the standing hand!
     const standingSlots = Math.max(1, 16 - p0.melds.length * 3);
     const fullSlotCount = Math.max(standingSlots + 1, hand.length);
-    const reservedRight = hasBottomRightTray ? trayWidth + 48 * scale : 36;
-    const availableW = Math.max(320, W - 36 - reservedRight);
-    const stableDrawnGap = Math.max(10, Math.round(15 * scale));
-    const drawnGap = drawnTileId !== null ? stableDrawnGap : 0;
-    const rawTileW = Math.min(
-      54,
-      Math.max(30, Math.floor((availableW - 24 - stableDrawnGap) / fullSlotCount) - 2),
-    );
-    const handDims = {
-      w: rawTileW,
-      h: Math.round(rawTileW * 1.38),
-      depth: Math.max(5, Math.round(rawTileW * 0.14)),
-    };
     const handGap = 1.5;
-    const stableTotalW = fullSlotCount * (handDims.w + handGap) + stableDrawnGap;
-    const handX = hasBottomRightTray
-      ? Math.max(24, (W - reservedRight - stableTotalW) * 0.5)
-      : (W - stableTotalW) * 0.5;
-    const handY = H - handDims.h - Math.max(16, Math.round(20 * scale));
+
+    let handDims: { w: number; h: number; depth: number };
+    let handX = 0;
+    let handY = 0;
+    let drawnGap = 0;
+    let portraitTopRowCount = 0;
+    let portraitRowGap = 0;
+
+    if (isPortraitMobile) {
+      // 2-row thumb-friendly hand layout on narrow portrait phones (zero horizontal overflow!)
+      portraitTopRowCount = Math.min(9, Math.ceil(fullSlotCount / 2));
+      const maxCols = Math.max(portraitTopRowCount, fullSlotCount - portraitTopRowCount);
+      const stableDrawnGap = 10;
+      drawnGap = drawnTileId !== null ? stableDrawnGap : 0;
+      const rawTileW = Math.min(
+        46,
+        Math.max(28, Math.floor((W - 22 - stableDrawnGap) / Math.max(1, maxCols)) - 2),
+      );
+      handDims = {
+        w: rawTileW,
+        h: Math.round(rawTileW * 1.38),
+        depth: Math.max(4, Math.round(rawTileW * 0.14)),
+      };
+      portraitRowGap = 8;
+      const rowTotalW = maxCols * (handDims.w + handGap) + stableDrawnGap;
+      handX = Math.max(8, (W - rowTotalW) * 0.5);
+      handY = H - handDims.h - 14;
+
+      // Place player's melds/flowers tray cleanly above row 0 on portrait mobile
+      if (hasBottomRightTray) {
+        const topRowY = handY - handDims.h - portraitRowGap;
+        p0Tray.position.set(Math.max(8, W - 12 - trayWidth), topRowY - p0MeldH - 10);
+        boardLayer.addChild(p0Tray);
+        if (curIsDealing) {
+          flowerTraysRef.current.push(p0Tray);
+        }
+      }
+    } else {
+      const reservedRight = hasBottomRightTray ? trayWidth + (isShortLandscape ? 18 : 48 * scale) : 24;
+      const availableW = Math.max(260, W - 24 - reservedRight);
+      const stableDrawnGap = isShortLandscape ? 9 : Math.max(10, Math.round(15 * scale));
+      drawnGap = drawnTileId !== null ? stableDrawnGap : 0;
+      const rawTileW = Math.min(
+        54,
+        Math.max(24, Math.floor((availableW - 16 - stableDrawnGap) / fullSlotCount) - 2),
+      );
+      handDims = {
+        w: rawTileW,
+        h: Math.round(rawTileW * 1.38),
+        depth: Math.max(4, Math.round(rawTileW * 0.14)),
+      };
+      const stableTotalW = fullSlotCount * (handDims.w + handGap) + stableDrawnGap;
+      handX = hasBottomRightTray
+        ? Math.max(12, (W - reservedRight - stableTotalW) * 0.5)
+        : (W - stableTotalW) * 0.5;
+      handY = H - handDims.h - (isShortLandscape ? 8 : Math.max(16, Math.round(20 * scale)));
+    }
 
     // Reset previous hand positions on a brand-new deal round
     if (curIsDealing || prevHandEpochRef.current !== curDealEpoch) {
@@ -880,17 +926,40 @@ export function MahjongTableCanvas({
         standing: true,
       });
 
-      const sortedX = handX + idx * (handDims.w + handGap) + (isNewlyDrawn ? drawnGap : 0);
-      const baseY = handY - (isSelected ? 18 : 0);
+      let sortedX: number;
+      let tileRestY: number;
+      if (isPortraitMobile) {
+        const isTopRow = idx < portraitTopRowCount;
+        const col = isTopRow ? idx : idx - portraitTopRowCount;
+        sortedX = handX + col * (handDims.w + handGap) + (isNewlyDrawn ? drawnGap : 0);
+        tileRestY = isTopRow ? handY - handDims.h - portraitRowGap : handY;
+      } else {
+        sortedX = handX + idx * (handDims.w + handGap) + (isNewlyDrawn ? drawnGap : 0);
+        tileRestY = handY;
+      }
+
+      const baseY = tileRestY - (isSelected ? (isPortraitMobile ? 14 : 18) : 0);
       tile.position.set(sortedX, baseY);
-      nextHandPositions.set(tileId, { x: sortedX, y: handY });
+      nextHandPositions.set(tileId, { x: sortedX, y: tileRestY });
 
       if (curIsDealing) {
         const unsortedSlot = isNewlyDrawn ? idx : scrambledMain[idx];
-        const unsortedX =
-          handX +
-          unsortedSlot * (handDims.w + handGap) +
-          (isNewlyDrawn ? Math.round(drawnGap * 0.5) : 0);
+        let unsortedX: number;
+        if (isPortraitMobile) {
+          const uCol =
+            unsortedSlot < portraitTopRowCount
+              ? unsortedSlot
+              : unsortedSlot - portraitTopRowCount;
+          unsortedX =
+            handX +
+            uCol * (handDims.w + handGap) +
+            (isNewlyDrawn ? Math.round(drawnGap * 0.5) : 0);
+        } else {
+          unsortedX =
+            handX +
+            unsortedSlot * (handDims.w + handGap) +
+            (isNewlyDrawn ? Math.round(drawnGap * 0.5) : 0);
+        }
         handDealItemsRef.current.push({
           container: tile,
           unsortedX,
@@ -900,14 +969,18 @@ export function MahjongTableCanvas({
         });
       } else {
         const prevPos = prevHandPosRef.current.get(tileId);
-        if (prevPos && Math.abs(prevPos.x - sortedX) > 2) {
-          const travel = Math.abs(sortedX - prevPos.x);
+        if (
+          prevPos &&
+          (Math.abs(prevPos.x - sortedX) > 2 || Math.abs(prevPos.y - tileRestY) > 2)
+        ) {
+          const travel = Math.hypot(sortedX - prevPos.x, tileRestY - prevPos.y);
           tile.x = prevPos.x;
+          tile.y = prevPos.y;
           handGlideItemsRef.current.push({
             container: tile,
             fromX: prevPos.x,
             toX: sortedX,
-            fromY: baseY,
+            fromY: prevPos.y,
             toY: baseY,
             fromAlpha: 1,
             elapsed: 0,
@@ -942,7 +1015,7 @@ export function MahjongTableCanvas({
           hoverCb?.(tileId);
           if (latestPropsRef.current.selectedTileId !== tileId) {
             soundEngine.playTileHover();
-            tile.y = handY - 9;
+            tile.y = tileRestY - 9;
           }
         });
 
@@ -950,7 +1023,7 @@ export function MahjongTableCanvas({
           hoverCb?.(null);
           dragStartY = null;
           if (latestPropsRef.current.selectedTileId !== tileId) {
-            tile.y = handY;
+            tile.y = tileRestY;
           }
         });
 
@@ -963,7 +1036,7 @@ export function MahjongTableCanvas({
         tile.on('pointermove', (e) => {
           if (dragStartY !== null && !didDragDiscard) {
             const dy = dragStartY - e.global.y;
-            if (dy > 28) {
+            if (dy > 24) {
               didDragDiscard = true;
               dragStartY = null;
               discardCb(tileId);

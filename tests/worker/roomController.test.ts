@@ -226,4 +226,36 @@ describe('RoomController (M4 Online Multiplayer)', () => {
     expect(h.controller.getSnapshot().phase).toBe('playing');
     expect(h.controller.getSnapshot().roundNumber).toBe(2);
   });
+
+  it('preserves host clientId mapping across Durable Object hibernation wake-up', () => {
+    const h1 = createHarness('HIB001');
+    h1.controller.handleMessage('ws-host-1', {
+      t: 'join',
+      name: '房主',
+      characterId: 'lin-qinghe',
+    });
+
+    // Simulate DO hibernation: persist state and re-instantiate controller with live socket tag
+    const persisted = structuredClone(h1.controller.exportState());
+    const messages = new Map<string, S2CMessage[]>();
+    const restored = new RoomController(
+      'HIB001',
+      {
+        send(clientId, msg) {
+          const list = messages.get(clientId) ?? [];
+          list.push(msg);
+          messages.set(clientId, list);
+        },
+        scheduleAlarm() {},
+        now: () => 1_700_000_010_000,
+        randomToken: () => 'tok-new',
+      },
+      persisted,
+      new Set(['ws-host-1']),
+    );
+
+    restored.handleMessage('ws-host-1', { t: 'start_match' });
+    expect(restored.getSnapshot().phase).toBe('playing');
+    expect(restored.getSnapshot().roundNumber).toBe(1);
+  });
 });

@@ -91,14 +91,24 @@ export class RoomController {
   private adapter: RoomHostAdapter;
   private clientToSeat = new Map<string, Seat>();
 
-  constructor(roomCode: string, adapter: RoomHostAdapter, restored?: PersistedRoomData | null) {
+  constructor(
+    roomCode: string,
+    adapter: RoomHostAdapter,
+    restored?: PersistedRoomData | null,
+    activeClientIds?: ReadonlySet<string>,
+  ) {
     this.adapter = adapter;
     if (restored) {
       this.data = restored;
       for (const s of this.data.seats) {
-        s.clientId = null;
-        if (s.kind === 'human') {
-          s.connected = false;
+        if (s.kind === 'human' && s.clientId && activeClientIds?.has(s.clientId)) {
+          s.connected = true;
+          this.clientToSeat.set(s.clientId, s.seat);
+        } else {
+          s.clientId = null;
+          if (s.kind === 'human') {
+            s.connected = false;
+          }
         }
       }
     } else {
@@ -388,7 +398,7 @@ export class RoomController {
     }
 
     const unreadyOther = this.data.seats.some(
-      (s) => s.kind === 'human' && s.seat !== this.data.hostSeat && !s.ready,
+      (s) => s.kind === 'human' && s.connected && s.seat !== this.data.hostSeat && !s.ready,
     );
     if (unreadyOther) {
       this.adapter.send(clientId, {
@@ -399,14 +409,19 @@ export class RoomController {
       return;
     }
 
-    // Fill empty seats with AI bots
+    // Fill empty or disconnected waiting-room seats with AI bots
     for (const s of this.data.seats) {
-      if (s.kind === 'empty') {
+      if (
+        s.kind === 'empty' ||
+        (s.kind === 'human' && !s.connected && s.seat !== this.data.hostSeat)
+      ) {
         s.kind = 'bot';
         s.name = BOT_NAMES[s.seat];
         s.characterId = DEFAULT_CHARS[s.seat];
         s.ready = true;
         s.connected = true;
+        s.token = null;
+        s.clientId = null;
       }
       s.score = 20000;
     }
