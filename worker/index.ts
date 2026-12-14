@@ -1,5 +1,6 @@
 import { LobbyDO } from './LobbyDO';
 import { RoomDO } from './RoomDO';
+import packageInfo from '../package.json';
 
 export { LobbyDO, RoomDO };
 
@@ -20,6 +21,7 @@ export default {
       return Response.json({
         ok: true,
         game: 'taiwan-mahjong-16',
+        version: packageInfo.version,
       });
     }
 

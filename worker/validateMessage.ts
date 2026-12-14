@@ -64,7 +64,7 @@ export function parseClientMessage(raw: string): C2SMessage | null {
   switch (value.t) {
     case 'join':
       valid = onlyKeys(value, 't', 'name', 'characterId', 'token') &&
-        isString(value.name, 64) && isCharacter(value.characterId) &&
+        typeof value.name === 'string' && value.name.length <= 64 && isCharacter(value.characterId) &&
         (value.token === undefined || isString(value.token, 128));
       break;
     case 'sit':

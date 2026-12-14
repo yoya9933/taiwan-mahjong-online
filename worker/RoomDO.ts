@@ -72,8 +72,17 @@ export class RoomDO extends DurableObject {
     }
 
     if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
-      if (this.ctx.getWebSockets().length >= MAX_CONNECTIONS) {
-        return Response.json({ error: '房間連線數已達上限' }, { status: 429 });
+      const activeSockets = this.ctx.getWebSockets().filter(ws => ws.readyState === WebSocket.OPEN);
+      if (activeSockets.length >= MAX_CONNECTIONS) {
+        // At most four sockets own seats. Reclaim an unjoined connection
+        // rather than letting silent sockets prevent a legitimate join.
+        const seatedIds = new Set(ctrl.exportState().seats.map(seat => seat.clientId));
+        const unjoined = activeSockets.find(ws => !seatedIds.has(this.ctx.getTags(ws)[0]));
+        if (!unjoined) {
+          return Response.json({ error: '房間連線數已達上限' }, { status: 429 });
+        }
+        unjoined.close(1008, 'Join required');
+        this.sockets.delete(this.ctx.getTags(unjoined)[0]);
       }
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
@@ -89,7 +98,7 @@ export class RoomDO extends DurableObject {
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const tags = this.ctx.getTags(ws);
     const clientId = tags[0];
-    if (!clientId) return;
+    if (!clientId || ws.readyState !== WebSocket.OPEN) return;
 
     // Attach the limiter to the socket so it survives Durable Object hibernation.
     const now = Date.now();

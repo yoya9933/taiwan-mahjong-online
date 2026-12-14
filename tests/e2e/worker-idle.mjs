@@ -17,7 +17,7 @@ assert.equal(created.status, 201);
 const { roomCode } = await created.json();
 const sockets = [];
 
-async function join(name) {
+async function openSocket() {
   const ws = new WebSocket(origin.replace('http:', 'ws:') + '/api/rooms/' + roomCode + '/ws');
   sockets.push(ws);
   const inbox = [];
@@ -27,6 +27,11 @@ async function join(name) {
     ws.addEventListener('error', reject, { once: true });
     setTimeout(() => reject(new Error('Socket open timed out')), 10_000).unref();
   });
+  return { ws, inbox };
+}
+
+async function join(name) {
+  const { ws, inbox } = await openSocket();
   const send = (message) => ws.send(JSON.stringify(message));
   async function waitFor(predicate, timeout = 8000) {
     const deadline = Date.now() + timeout;
@@ -41,11 +46,19 @@ async function join(name) {
   }
   send({ t: 'join', name, characterId: 'lin-qinghe' });
   const welcome = await waitFor(message => message.t === 'welcome');
-  return { send, waitFor, seat: welcome.seat };
+  return { send, waitFor, seat: welcome.seat, name: welcome.room.seats[welcome.seat].name };
 }
 try {
   const host = await join('Host');
-  const guest = await join('Guest');
+  // Fill the remaining capacity with silent sockets; legitimate joins
+  // must be admitted without evicting the already seated host.
+  const silent = [];
+  for (let i = 0; i < 15; i++) silent.push((await openSocket()).ws);
+  const guest = await join('');
+  assert.equal(guest.name, '雀士');
+  assert.notEqual(guest.seat, host.seat);
+  for (const socket of silent) socket.close();
+  console.log('PASS: join succeeds at connection cap, empty nickname falls back');
   guest.send({ t: 'ready', ready: true });
   await host.waitFor(message => message.t === 'room' && message.room.seats[guest.seat].ready);
   await sleep(32_000);

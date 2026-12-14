@@ -233,6 +233,7 @@ export function useOnlineRoom() {
       reconnectTimerRef.current = null;
     }
     if (wsRef.current) {
+      wsRef.current.onopen = null;
       wsRef.current.onclose = null;
       wsRef.current.onerror = null;
       wsRef.current.onmessage = null;
@@ -253,13 +254,22 @@ export function useOnlineRoom() {
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
-      let lastPong = Date.now();
+      let welcomed = false;
+      let lastHeartbeatTick = Date.now();
+      let pendingPingAt: number | null = null;
       ws.onopen = () => {
-        // Detect half-open sockets; the server must still tolerate hibernation.
+        // A sleeping browser has not had a fair chance to probe its socket.
         heartbeatRef.current = window.setInterval(() => {
           if (ws.readyState !== WebSocket.OPEN) return;
-          if (Date.now() - lastPong > 45_000) ws.close();
-          else ws.send(JSON.stringify({ t: 'ping' } satisfies C2SMessage));
+          const now = Date.now();
+          if (now - lastHeartbeatTick > 30_000) pendingPingAt = null;
+          lastHeartbeatTick = now;
+          if (pendingPingAt !== null) {
+            if (now - pendingPingAt >= 45_000) ws.close();
+            return;
+          }
+          pendingPingAt = now;
+          ws.send(JSON.stringify({ t: 'ping' } satisfies C2SMessage));
         }, 15_000);
         ws.send(
           JSON.stringify({
@@ -275,8 +285,9 @@ export function useOnlineRoom() {
         try {
           const msg = JSON.parse(String(ev.data)) as S2CMessage;
           if (msg.t === 'pong') {
-            lastPong = Date.now();
+            pendingPingAt = null;
           } else if (msg.t === 'welcome') {
+            welcomed = true;
             setStatus('connected');
             setError(null);
             setMySeat(msg.seat);
@@ -367,6 +378,16 @@ export function useOnlineRoom() {
               triggerCallout(callout);
             }
           } else if (msg.t === 'error') {
+            if (!welcomed) {
+              // A rejected join is terminal, not a transport outage to retry.
+              closeSocket();
+              if (readStoredSession()?.roomCode === roomCode.toUpperCase()) writeStoredSession(null);
+              setRoom(null);
+              setMySeat(null);
+              setPlayerView(null);
+              setSettlement(null);
+              setStatus('idle');
+            }
             setError(msg.message);
           }
         } catch {

@@ -193,6 +193,8 @@ npm run deploy:cloudflare
 
 ## 工程設計與驗證範圍
 
+- [版本變更紀錄](CHANGELOG.md)（實際線上 Workers 版本以 `/api/health` 回傳為準）
+
 - [線上對戰信任邊界、房間生命週期與規則驗證](docs/engineering.md)
 - [AI 棋力評估與後續研究方向](docs/ai-evaluation.md)
 
