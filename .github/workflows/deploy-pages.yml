@@ -73,3 +73,41 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  # TEMPORARY: convert only public original artwork; no write credentials or secrets.
+  portrait-encode:
+    if: github.event_name == 'pull_request' && github.head_ref == 'feat/commercial-experience'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        portrait: [char_01_lin_qinghe, char_02_chen_yuxuan, char_03_su_yuqing, char_04_zhou_mingyuan]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Encode public portrait for verified Git blob import
+        env:
+          PORTRAIT: ${{ matrix.portrait }}
+        run: |
+          set -euo pipefail
+          if ! command -v cwebp >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y webp
+          fi
+          cwebp -q 82 -resize 600 0 "public/assets/characters/${PORTRAIT}.png" -o "/tmp/${PORTRAIT}.webp"
+          python3 - <<'PY'
+          import os, pathlib, base64, subprocess
+          name = os.environ['PORTRAIT']
+          original = pathlib.Path(f'public/assets/characters/{name}.png')
+          output = pathlib.Path(f'/tmp/{name}.webp')
+          raw = output.read_bytes()
+          assert raw[:4] == b'RIFF' and raw[8:12] == b'WEBP'
+          assert len(raw) < original.stat().st_size
+          encoded = base64.b64encode(raw).decode('ascii')
+          chunks = [encoded[i:i+1024] for i in range(0, len(encoded), 1024)]
+          sha = subprocess.check_output(['git', 'hash-object', str(output)], text=True).strip()
+          print(f'PORTRAIT_META {name} {original.stat().st_size} {len(raw)} {len(chunks)} {sha}')
+          for i, chunk in enumerate(chunks):
+              print(f'PORTRAIT_CHUNK {name} {i} {chunk}')
+          PY
