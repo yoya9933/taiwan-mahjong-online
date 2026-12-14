@@ -17,7 +17,7 @@ interface LobbyScreenProps {
 const DIFFICULTIES: Array<{ key: BotDifficulty; label: string; desc: string }> = [
   { key: 'easy', label: '簡單', desc: '輕鬆休閒 · 熟悉牌型' },
   { key: 'normal', label: '普通', desc: '向聽＋有效進張最佳化' },
-  { key: 'hard', label: '困難', desc: '安全牌防守＋大牌路線' },
+  { key: 'hard', label: '困難', desc: '後期風險與牌型偏好' },
 ];
 
 const PRESETS: Array<{ key: RulePresetKey; label: string; desc: string }> = [
@@ -36,6 +36,8 @@ export function LobbyScreen({
   onOpenReplayList,
 }: LobbyScreenProps) {
   const [mode, setMode] = useState<'single' | 'online'>('single');
+  const isPages = window.location.hostname.endsWith('.github.io');
+  const onlineUrl = 'https://taiwan-mahjong-online.sean8411.workers.dev/';
   const [playerCharacterId, setPlayerCharacterId] = useState(initialSettings.playerCharacterId);
   const [difficulty, setDifficulty] = useState<BotDifficulty>(initialSettings.difficulty);
   const [rulePreset, setRulePreset] = useState<RulePresetKey>(initialSettings.rulePreset);
@@ -46,11 +48,15 @@ export function LobbyScreen({
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('room');
-    if (code && code.trim().length === 6) {
+    if (code && /^[A-Za-z0-9]{6}$/.test(code.trim())) {
+      if (isPages) {
+        window.location.replace(onlineUrl + '?room=' + encodeURIComponent(code.trim().toUpperCase()));
+        return;
+      }
       setRoomCodeInput(code.trim().toUpperCase());
       setMode('online');
     }
-  }, []);
+  }, [isPages, onlineUrl]);
 
   const activeChar = getCharacterById(playerCharacterId);
   const isBusy = onlineStatus === 'connecting' || onlineStatus === 'reconnecting';
@@ -121,9 +127,9 @@ export function LobbyScreen({
                 role="tab"
                 aria-selected={mode === 'online'}
                 className={`mode-tab ${mode === 'online' ? 'is-active' : ''}`}
-                onClick={() => setMode('online')}
+                onClick={() => { if (isPages) window.location.assign(onlineUrl); else setMode('online'); }}
               >
-                線上多人開房
+                {isPages ? '前往多人對戰網站 ↗' : '線上多人開房'}
               </button>
             </div>
           </header>

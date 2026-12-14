@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { soundEngine } from '../audio/soundEngine';
+import { getHandLayout } from './handLayout';
 import { tileKindOf, type PlayerView, type Seat, type TileId, type TileKind } from '../../engine';
 import type { LastDiscardInfo, WaitHint } from '../useSinglePlayerGame';
 import {
@@ -264,6 +265,7 @@ export function MahjongTableCanvas({
     const proj = createTableProjection(W, H);
     const { project } = proj;
     const scale = Math.min(W / 1280, H / 800);
+    const compact = W <= 600;
 
     // 1. Rebuild Canvas2D 2.5D backdrop texture ONLY when viewport dimensions change
     if (
@@ -479,8 +481,8 @@ export function MahjongTableCanvas({
         ? curView.pendingClaim.fromSeat
         : curLastDiscard?.seat;
 
-    const uTileW = Math.max(23, Math.round(29 * scale));
-    const uTileH = Math.max(31, Math.round(39 * scale));
+    const uTileW = Math.max(compact ? 13 : 23, Math.round(29 * scale));
+    const uTileH = Math.max(compact ? 18 : 31, Math.round(39 * scale));
     const uDepth = Math.max(3, Math.round(4 * scale));
 
     let latestTileGlobalPos: { x: number; y: number } | null = null;
@@ -634,8 +636,8 @@ export function MahjongTableCanvas({
     // 5. Opponents' 3D Standing Concealed Hands (anchored to stable meld-adjusted slot count)
     {
       const p2 = curView.players[toAbsSeat(2)];
-      const topTileW = Math.max(19, Math.round(24 * scale));
-      const topTileH = Math.max(27, Math.round(34 * scale));
+      const topTileW = Math.max(compact ? 12 : 19, Math.round(24 * scale));
+      const topTileH = Math.max(compact ? 18 : 27, Math.round(34 * scale));
       const topStep = topTileW - 0.8;
       const topCenter = project(0, -0.89);
       const baseTopSlots = Math.max(1, 16 - p2.melds.length * 3);
@@ -700,8 +702,8 @@ export function MahjongTableCanvas({
     }
 
     // 6. Enlarged, Upright, Framed Melds & Flowers on Table for Relative Seats 1, 2, 3
-    const oppMeldW = Math.max(28, Math.round(35 * scale));
-    const oppMeldH = Math.max(39, Math.round(48 * scale));
+    const oppMeldW = Math.max(compact ? 13 : 28, Math.round(35 * scale));
+    const oppMeldH = Math.max(compact ? 18 : 39, Math.round(48 * scale));
 
     for (const relSeat of [1, 2, 3] as Seat[]) {
       const p = curView.players[toAbsSeat(relSeat)];
@@ -777,6 +779,12 @@ export function MahjongTableCanvas({
         const anchor = project(0.83, 0.52);
         tray.position.set(anchor.x - totalW, anchor.y - totalH + oppMeldH * 0.6);
       }
+      if (compact) {
+        const fit = Math.min(1, (W - 16) / totalW, H * 0.28 / totalH);
+        tray.scale.set(fit);
+        tray.x = Math.max(8, Math.min(W - 8 - totalW * fit, tray.x));
+        tray.y = Math.max(8, Math.min(H - totalH * fit - 8, tray.y));
+      }
       boardLayer.addChild(tray);
       if (curIsDealing) {
         flowerTraysRef.current.push(tray);
@@ -788,10 +796,12 @@ export function MahjongTableCanvas({
     const hasBottomRightTray = p0.melds.length > 0 || p0.flowers.length > 0;
 
     let trayWidth = 0;
+    let trayHeight = 0;
     const p0Tray = new Container();
     if (hasBottomRightTray) {
-      const p0MeldW = Math.max(26, Math.round(33 * scale));
-      const p0MeldH = Math.max(35, Math.round(45 * scale));
+      const p0MeldW = Math.max(compact ? 16 : 26, Math.round(33 * scale));
+      const p0MeldH = Math.max(compact ? 22 : 35, Math.round(45 * scale));
+      trayHeight = p0MeldH + 8;
       for (const meld of p0.melds) {
         for (const id of meld.tiles) {
           const { container, boxW } = createOrientedFlatTile(id, p0MeldW, p0MeldH, 5, 0, {
@@ -838,25 +848,13 @@ export function MahjongTableCanvas({
     // drawing/discarding (16 <-> 17 tiles) NEVER resizes or shifts the standing hand!
     const standingSlots = Math.max(1, 16 - p0.melds.length * 3);
     const fullSlotCount = Math.max(standingSlots + 1, hand.length);
-    const reservedRight = hasBottomRightTray ? trayWidth + 48 * scale : 36;
-    const availableW = Math.max(320, W - 36 - reservedRight);
-    const stableDrawnGap = Math.max(10, Math.round(15 * scale));
-    const drawnGap = drawnTileId !== null ? stableDrawnGap : 0;
-    const rawTileW = Math.min(
-      54,
-      Math.max(30, Math.floor((availableW - 24 - stableDrawnGap) / fullSlotCount) - 2),
-    );
-    const handDims = {
-      w: rawTileW,
-      h: Math.round(rawTileW * 1.38),
-      depth: Math.max(5, Math.round(rawTileW * 0.14)),
-    };
-    const handGap = 1.5;
-    const stableTotalW = fullSlotCount * (handDims.w + handGap) + stableDrawnGap;
-    const handX = hasBottomRightTray
-      ? Math.max(24, (W - reservedRight - stableTotalW) * 0.5)
-      : (W - stableTotalW) * 0.5;
-    const handY = H - handDims.h - Math.max(16, Math.round(20 * scale));
+    const layout = getHandLayout(W, H, fullSlotCount, trayWidth);
+    const handDims = { w: layout.tileW, h: layout.tileH, depth: Math.max(4, Math.round(layout.tileW * 0.14)) };
+    if (hasBottomRightTray && layout.trayAbove) {
+      const fit = Math.min(1, (W - 16) / trayWidth);
+      p0Tray.scale.set(fit);
+      p0Tray.position.set(W - 8 - trayWidth * fit, layout.topY - trayHeight * fit - 22);
+    }
 
     // Reset previous hand positions on a brand-new deal round
     if (curIsDealing || prevHandEpochRef.current !== curDealEpoch) {
@@ -880,17 +878,17 @@ export function MahjongTableCanvas({
         standing: true,
       });
 
-      const sortedX = handX + idx * (handDims.w + handGap) + (isNewlyDrawn ? drawnGap : 0);
-      const baseY = handY - (isSelected ? 18 : 0);
+      const slot = layout.position(idx, isNewlyDrawn);
+      const sortedX = slot.x;
+      const handY = slot.y;
+      const baseY = handY - (isSelected ? (compact ? 8 : 18) : 0);
       tile.position.set(sortedX, baseY);
       nextHandPositions.set(tileId, { x: sortedX, y: handY });
 
       if (curIsDealing) {
-        const unsortedSlot = isNewlyDrawn ? idx : scrambledMain[idx];
-        const unsortedX =
-          handX +
-          unsortedSlot * (handDims.w + handGap) +
-          (isNewlyDrawn ? Math.round(drawnGap * 0.5) : 0);
+        // Keep deal animation on its own row in compact layouts.
+        const unsortedSlot = isNewlyDrawn || layout.rows > 1 ? idx : scrambledMain[idx];
+        const unsortedX = layout.position(unsortedSlot, isNewlyDrawn).x;
         handDealItemsRef.current.push({
           container: tile,
           unsortedX,
@@ -900,7 +898,7 @@ export function MahjongTableCanvas({
         });
       } else {
         const prevPos = prevHandPosRef.current.get(tileId);
-        if (prevPos && Math.abs(prevPos.x - sortedX) > 2) {
+        if (prevPos && Math.abs(prevPos.y - handY) < 2 && Math.abs(prevPos.x - sortedX) > 2) {
           const travel = Math.abs(sortedX - prevPos.x);
           tile.x = prevPos.x;
           handGlideItemsRef.current.push({
@@ -942,7 +940,7 @@ export function MahjongTableCanvas({
           hoverCb?.(tileId);
           if (latestPropsRef.current.selectedTileId !== tileId) {
             soundEngine.playTileHover();
-            tile.y = handY - 9;
+            tile.y = handY - (compact ? 5 : 9);
           }
         });
 

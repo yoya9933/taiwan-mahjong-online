@@ -1,5 +1,6 @@
 import { LobbyDO } from './LobbyDO';
 import { RoomDO } from './RoomDO';
+import packageInfo from '../package.json';
 
 export { LobbyDO, RoomDO };
 
@@ -7,6 +8,7 @@ export interface Env {
   ASSETS: Fetcher;
   ROOMS: DurableObjectNamespace<RoomDO>;
   LOBBY: DurableObjectNamespace<LobbyDO>;
+  ROOM_CREATE_LIMIT: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
 const ROOM_CODE_RE = /^[A-Z0-9]{6}$/;
@@ -19,17 +21,24 @@ export default {
       return Response.json({
         ok: true,
         game: 'taiwan-mahjong-16',
+        version: packageInfo.version,
       });
     }
 
     // Create a new multiplayer room
     if (request.method === 'POST' && url.pathname === '/api/rooms') {
+      const key = request.headers.get('CF-Connecting-IP') ?? 'unknown';
+      const { success } = await env.ROOM_CREATE_LIMIT.limit({ key });
+      if (!success) return Response.json({ error: '建立房間過於頻繁' }, { status: 429 });
+
       const lobby = env.LOBBY.get(env.LOBBY.idFromName('global-lobby'));
       const allocRes = await lobby.fetch('https://lobby.internal/allocate', { method: 'POST' });
+      if (!allocRes.ok) return Response.json({ error: '暫時無法建立房間' }, { status: 503 });
       const { roomCode } = (await allocRes.json()) as { roomCode: string };
 
       const roomStub = env.ROOMS.get(env.ROOMS.idFromName(roomCode));
-      await roomStub.fetch(`https://room.internal/init?code=${roomCode}`, { method: 'POST' });
+      const init = await roomStub.fetch(`https://room.internal/init?code=${roomCode}`, { method: 'POST' });
+      if (!init.ok) return Response.json({ error: '暫時無法建立房間' }, { status: 503 });
 
       return Response.json({ roomCode }, { status: 201 });
     }

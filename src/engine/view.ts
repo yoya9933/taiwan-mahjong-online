@@ -1,6 +1,6 @@
 import { getLegalActions } from './actions';
 import { drawableRemaining } from './claims';
-import type { PlayerView, PublicMeld, PublicPlayerView, RoundState, Seat } from './state';
+import type { GameEvent, PlayerView, PublicMeld, PublicPlayerView, RoundState, Seat } from './state';
 import { sortTileIds } from './tiles';
 
 function projectMelds(
@@ -15,7 +15,7 @@ function projectMelds(
         kind: m.kind,
         tiles: m.tiles.map(() => null),
         fromSeat: m.fromSeat,
-        claimedTile: m.claimedTile,
+        // No private tile identifiers in an opponent's concealed meld.
       };
     }
     return {
@@ -39,7 +39,7 @@ export function projectViewForSeat(state: RoundState, viewerSeat: Seat): PlayerV
       melds: projectMelds(state, p.seat, viewerSeat),
       flowers: [...p.flowers],
       discards: [...p.discards],
-      furitenUntilDraw: p.furitenUntilDraw,
+      furitenUntilDraw: (showHand && p.furitenUntilDraw),
     };
   }) as [PublicPlayerView, PublicPlayerView, PublicPlayerView, PublicPlayerView];
 
@@ -48,9 +48,9 @@ export function projectViewForSeat(state: RoundState, viewerSeat: Seat): PlayerV
         kind: state.pendingClaim.kind,
         fromSeat: state.pendingClaim.fromSeat,
         targetTile: state.pendingClaim.targetTile,
-        eligibleSeats: [...state.pendingClaim.eligibleSeats],
+        eligibleSeats: state.pendingClaim.eligibleSeats.filter((s) => s === viewerSeat),
         respondedSeats: state.pendingClaim.eligibleSeats.filter(
-          (s) => state.pendingClaim!.responses[s] !== undefined,
+          (s) => s === viewerSeat && state.pendingClaim!.responses[s] !== undefined,
         ),
       }
     : null;
@@ -72,4 +72,21 @@ export function projectViewForSeat(state: RoundState, viewerSeat: Seat): PlayerV
     result: state.result ? { ...state.result, winners: [...state.result.winners] } : null,
     config: { ...state.config },
   };
+}
+
+// Public events are projected independently of the state snapshot. Keep the
+// concealed-kong announcement (for audio/UI), never its tile identifiers.
+export function projectEventsForSeat(
+  events: readonly GameEvent[],
+  viewerSeat: Seat,
+  revealAll = false,
+): GameEvent[] {
+  if (revealAll) return [...events];
+  return events
+    .filter((event) => event.type !== 'player_passed' || event.seat === viewerSeat)
+    .map((event) =>
+      event.type === 'meld_declared' && event.kind === 'kong_concealed' && event.seat !== viewerSeat
+        ? { type: 'meld_declared', kind: 'kong_concealed', seat: event.seat, tiles: [] }
+        : event,
+    );
 }

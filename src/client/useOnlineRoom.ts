@@ -172,6 +172,7 @@ export function useOnlineRoom() {
   const calloutTimerRef = useRef<number | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const manualLeaveRef = useRef<boolean>(false);
+  const heartbeatRef = useRef<number | null>(null);
 
   mySeatRef.current = mySeat;
   roomRef.current = room;
@@ -223,11 +224,16 @@ export function useOnlineRoom() {
   }, []);
 
   const closeSocket = useCallback(() => {
+    if (heartbeatRef.current !== null) {
+      window.clearInterval(heartbeatRef.current);
+      heartbeatRef.current = null;
+    }
     if (reconnectTimerRef.current !== null) {
       window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
     }
     if (wsRef.current) {
+      wsRef.current.onopen = null;
       wsRef.current.onclose = null;
       wsRef.current.onerror = null;
       wsRef.current.onmessage = null;
@@ -248,8 +254,23 @@ export function useOnlineRoom() {
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
+      let welcomed = false;
+      let lastHeartbeatTick = Date.now();
+      let pendingPingAt: number | null = null;
       ws.onopen = () => {
-        setStatus('connected');
+        // A sleeping browser has not had a fair chance to probe its socket.
+        heartbeatRef.current = window.setInterval(() => {
+          if (ws.readyState !== WebSocket.OPEN) return;
+          const now = Date.now();
+          if (now - lastHeartbeatTick > 30_000) pendingPingAt = null;
+          lastHeartbeatTick = now;
+          if (pendingPingAt !== null) {
+            if (now - pendingPingAt >= 45_000) ws.close();
+            return;
+          }
+          pendingPingAt = now;
+          ws.send(JSON.stringify({ t: 'ping' } satisfies C2SMessage));
+        }, 15_000);
         ws.send(
           JSON.stringify({
             t: 'join',
@@ -263,7 +284,12 @@ export function useOnlineRoom() {
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(String(ev.data)) as S2CMessage;
-          if (msg.t === 'welcome') {
+          if (msg.t === 'pong') {
+            pendingPingAt = null;
+          } else if (msg.t === 'welcome') {
+            welcomed = true;
+            setStatus('connected');
+            setError(null);
             setMySeat(msg.seat);
             setRoom(msg.room);
             writeStoredSession({
@@ -280,6 +306,7 @@ export function useOnlineRoom() {
             setPlayerView(msg.view);
             setSettlement(msg.settlement);
             setSelectedTileId(null);
+            setLastDiscard(msg.room.lastDiscard);
 
             if (msg.settlement && msg.replay) {
               const scoresAfter = msg.room.seats.map((s) => s.score) as [
@@ -351,6 +378,16 @@ export function useOnlineRoom() {
               triggerCallout(callout);
             }
           } else if (msg.t === 'error') {
+            if (!welcomed) {
+              // A rejected join is terminal, not a transport outage to retry.
+              closeSocket();
+              if (readStoredSession()?.roomCode === roomCode.toUpperCase()) writeStoredSession(null);
+              setRoom(null);
+              setMySeat(null);
+              setPlayerView(null);
+              setSettlement(null);
+              setStatus('idle');
+            }
             setError(msg.message);
           }
         } catch {
@@ -363,6 +400,10 @@ export function useOnlineRoom() {
       };
 
       ws.onclose = () => {
+        if (heartbeatRef.current !== null) {
+          window.clearInterval(heartbeatRef.current);
+          heartbeatRef.current = null;
+        }
         if (manualLeaveRef.current) return;
         const stored = readStoredSession();
         if (stored && stored.roomCode === roomCode.toUpperCase()) {

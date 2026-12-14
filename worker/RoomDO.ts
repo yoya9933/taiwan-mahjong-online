@@ -1,8 +1,12 @@
 import { DurableObject } from 'cloudflare:workers';
-import type { C2SMessage, S2CMessage } from '../src/shared/protocol';
+import type { S2CMessage } from '../src/shared/protocol';
+import { MAX_MESSAGE_BYTES, parseClientMessage } from './validateMessage';
 import { RoomController, type PersistedRoomData } from './roomController';
 
 const STORAGE_KEY = 'room_data';
+const MAX_CONNECTIONS = 16;
+const MESSAGE_LIMIT = 60;
+const MESSAGE_WINDOW_MS = 10_000;
 
 export class RoomDO extends DurableObject {
   private controller: RoomController | null = null;
@@ -39,8 +43,10 @@ export class RoomDO extends DurableObject {
         },
         now: () => Date.now(),
         randomToken: () => crypto.randomUUID(),
+        randomSeed: () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join(''),
       },
       stored ?? null,
+      new Set(this.sockets.keys()),
     );
 
     return this.controller;
@@ -66,6 +72,18 @@ export class RoomDO extends DurableObject {
     }
 
     if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+      const activeSockets = this.ctx.getWebSockets().filter(ws => ws.readyState === WebSocket.OPEN);
+      if (activeSockets.length >= MAX_CONNECTIONS) {
+        // At most four sockets own seats. Reclaim an unjoined connection
+        // rather than letting silent sockets prevent a legitimate join.
+        const seatedIds = new Set(ctrl.exportState().seats.map(seat => seat.clientId));
+        const unjoined = activeSockets.find(ws => !seatedIds.has(this.ctx.getTags(ws)[0]));
+        if (!unjoined) {
+          return Response.json({ error: '房間連線數已達上限' }, { status: 429 });
+        }
+        unjoined.close(1008, 'Join required');
+        this.sockets.delete(this.ctx.getTags(unjoined)[0]);
+      }
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       const clientId = crypto.randomUUID();
@@ -80,16 +98,36 @@ export class RoomDO extends DurableObject {
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     const tags = this.ctx.getTags(ws);
     const clientId = tags[0];
-    if (!clientId) return;
+    if (!clientId || ws.readyState !== WebSocket.OPEN) return;
 
-    const ctrl = await this.ensureController();
-    this.sockets.set(clientId, ws);
+    // Attach the limiter to the socket so it survives Durable Object hibernation.
+    const now = Date.now();
+    const previous = ws.deserializeAttachment() as { start: number; count: number } | null;
+    const budget = previous && now - previous.start < MESSAGE_WINDOW_MS
+      ? { start: previous.start, count: previous.count + 1 }
+      : { start: now, count: 1 };
+    ws.serializeAttachment(budget);
+    if (budget.count > MESSAGE_LIMIT) {
+      ws.close(1008, 'Rate limit');
+      return;
+    }
+    if (typeof message !== 'string') {
+      ws.close(1003, 'Text frames only');
+      return;
+    }
+    if (message.length > MAX_MESSAGE_BYTES || new TextEncoder().encode(message).byteLength > MAX_MESSAGE_BYTES) {
+      ws.close(1009, 'Message too large');
+      return;
+    }
 
     try {
-      const raw = typeof message === 'string' ? message : new TextDecoder().decode(message);
-      const parsed = JSON.parse(raw) as C2SMessage;
+      const parsed = parseClientMessage(message);
+      if (!parsed) throw new Error('Invalid message');
+      const ctrl = await this.ensureController();
+      this.sockets.set(clientId, ws);
       ctrl.handleMessage(clientId, parsed);
-      await this.persist();
+      // Heartbeats have no game-state side effects.
+      if (parsed.t !== 'ping') await this.persist();
     } catch {
       try {
         ws.send(
@@ -109,9 +147,8 @@ export class RoomDO extends DurableObject {
     const tags = this.ctx.getTags(ws);
     const clientId = tags[0];
     if (!clientId) return;
-    this.sockets.delete(clientId);
-
     const ctrl = await this.ensureController();
+    this.sockets.delete(clientId);
     ctrl.handleDisconnect(clientId);
     await this.persist();
   }

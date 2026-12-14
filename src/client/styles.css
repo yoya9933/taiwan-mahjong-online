@@ -1874,3 +1874,50 @@ body,
     font-size: 0.75rem;
   }
 }
+
+/* Compact portrait table: reserve a real header zone; do not cover controls
+   with the four absolute-positioned desktop player cards. */
+@media (max-width: 600px) and (min-height: 500px) {
+  .table-canvas-host { top: 146px; }
+  .top-bar-hud {
+    top: max(4px, env(safe-area-inset-top));
+    width: calc(100% - 16px);
+    flex-direction: column;
+    gap: 4px;
+    z-index: 20;
+  }
+  .round-plaque {
+    max-width: 100%;
+    gap: 5px;
+    padding: 5px 14px;
+    font-size: .76rem;
+    clip-path: none;
+    border-radius: 8px;
+  }
+  .top-bar-controls { gap: 6px; }
+  .top-bar-controls button { min-height: 30px; padding: 4px 10px; }
+  .seat-anchor { width: calc(50% - 12px); gap: 2px; }
+  .seat-top-left, .seat-top-right { top: calc(64px + env(safe-area-inset-top, 0px)); }
+  .seat-mid-left, .seat-mid-right { top: calc(104px + env(safe-area-inset-top, 0px)); }
+  .seat-top-left, .seat-mid-left { left: 8px; }
+  .seat-top-right, .seat-mid-right { right: 8px; }
+  .seat-badge { width: 100%; max-width: none; padding: 3px 5px; gap: 4px; border-radius: 8px; }
+  .seat-avatar { width: 24px; height: 24px; border-width: 1px; }
+  .seat-name-row { font-size: .69rem; gap: 3px; }
+  .seat-name-row strong { overflow: hidden; text-overflow: ellipsis; }
+  .seat-score-row { margin-top: 0; gap: 2px; }
+  .seat-score { font-size: .72rem; }
+  .seat-badge .wind-medallion { width: 19px; height: 19px; font-size: .68rem; }
+  .seat-badge .coin-dot { width: 8px; height: 8px; }
+  /* The Pixi table already renders all melds and flowers. */
+  .seat-melds-dock { display: none; }
+  .action-bar-wrap { bottom: 192px; right: 8px; left: 8px; align-items: center; }
+  .action-bar { max-width: 100%; gap: 4px; flex-wrap: wrap; justify-content: center; }
+  .action-bar .oct-btn { width: 46px; height: 46px; font-size: 1.1rem; }
+  .action-bar .oct-win { width: 52px; height: 52px; }
+  .action-bar .act-btn { padding: 0 12px; }
+  .chow-picker { max-width: 100%; overflow-x: auto; }
+  .turn-prompt { bottom: 260px; max-width: calc(100% - 16px); }
+  .turn-prompt small { display: none; }
+  .tenpai-hint-bar { bottom: 298px; max-width: calc(100% - 16px); }
+}

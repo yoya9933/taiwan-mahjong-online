@@ -90,6 +90,7 @@ function discardPriorityScore(
   view: PlayerView,
   handCounts: readonly number[],
   difficulty: BotDifficulty,
+  seen: readonly number[],
 ): number {
   // Lower shanten is overwhelmingly best; higher ukeire is second
   let score = -shanten * 10000 + ukeire * 100;
@@ -104,16 +105,12 @@ function discardPriorityScore(
   }
 
   if (difficulty === 'hard') {
-    // Defense: if late in wall and still >= 2-shanten, prefer safe tiles already discarded by others
-    if (view.remainingTiles < 24 && shanten >= 2) {
-      let safeHits = 0;
-      for (const p of view.players) {
-        if (p.seat === view.viewerSeat) continue;
-        if (p.discards.some((d) => tileKindOf(d) === kind)) {
-          safeHits++;
-        }
-      }
-      score += safeHits * 45;
+    // Taiwan's temporary furiten does not make previously discarded tiles
+    // permanently safe. Do not treat opponents' past discards as genbutsu.
+    // In a late, distant hand, prefer honors with more copies publicly accounted for.
+    // This is a modest heuristic, not a calibrated deal-in probability.
+    if (view.remainingTiles < 24 && shanten >= 2 && isHonor(kind)) {
+      score += Math.max(0, seen[kind] - 1) * 45;
     }
 
     // Suit concentration bonus (nudge away from breaking dominant suit when tied)
@@ -155,7 +152,7 @@ function chooseBestDiscard(
       const shanten = calculateShantenFromCounts(handCounts, openMeldCount, allowLigu);
       const ukeire = computeUkeire(handCounts, openMeldCount, shanten, seen, allowLigu);
       handCounts[kind]++;
-      score = discardPriorityScore(kind, shanten, ukeire, view, handCounts, difficulty);
+      score = discardPriorityScore(kind, shanten, ukeire, view, handCounts, difficulty, seen);
       testedKinds.set(kind, score);
     }
     if (score > bestScore) {
@@ -175,11 +172,6 @@ function evaluatePostClaimBestShanten(
 ): { shanten: number; ukeire: number } {
   const remaining = handIds.filter((id) => !removedTiles.includes(id));
   const counts = countTiles(remaining);
-
-  if (newOpenMeldCount === 5) {
-    // 1 tile left -> must discard 1? No, after pung/chow you have 1 tile + wait, wait: 16 tiles total!
-    // After 5th meld, remaining hand has 2 tiles -> discard 1 leaves 1 tile waiting for pair!
-  }
 
   let bestShanten = 99;
   let bestUkeire = -1;
@@ -263,7 +255,7 @@ export function createHeuristicBot(difficulty: BotDifficulty, seed = 42): Mahjon
           const remaining = view.hand.filter((id) => !removeSet.includes(id));
           const nextShanten = calculateShantenFromCounts(
             countTiles(remaining),
-            openMeldCount + 1,
+            openMeldCount + (kong.type === 'kong_concealed' ? 1 : 0),
             false,
           );
           if (nextShanten <= currentShanten) {

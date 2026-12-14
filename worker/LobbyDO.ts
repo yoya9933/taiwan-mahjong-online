@@ -30,6 +30,7 @@ export class LobbyDO extends DurableObject {
       for (let attempts = 0; attempts < 10 && existing[code]; attempts++) {
         code = generateRoomCode();
       }
+      if (existing[code]) return Response.json({ error: 'Room code unavailable' }, { status: 503 });
       existing[code] = now;
       await this.ctx.storage.put('rooms', existing);
 
@@ -39,7 +40,7 @@ export class LobbyDO extends DurableObject {
     if (request.method === 'GET' && url.pathname.startsWith('/exists/')) {
       const code = url.pathname.slice('/exists/'.length).toUpperCase();
       const existing = (await this.ctx.storage.get<Record<string, number>>('rooms')) ?? {};
-      return Response.json({ exists: Boolean(existing[code]) });
+      return Response.json({ exists: Boolean(existing[code] && Date.now() - existing[code] <= 6 * 3600 * 1000) });
     }
 
     return Response.json({ ok: true, component: 'LobbyDO' });
