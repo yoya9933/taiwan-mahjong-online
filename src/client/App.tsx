@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { TileId } from '../engine';
+import { useEffect, useState } from 'react';
+import { tileKindOf, type TileId } from '../engine';
 import { ActionBar } from './components/ActionBar';
 import { CalloutBanner } from './components/CalloutBanner';
 import { LobbyScreen } from './components/LobbyScreen';
@@ -22,6 +22,83 @@ export function App() {
   const [showReplayList, setShowReplayList] = useState(false);
   const [activeReplay, setActiveReplay] = useState<ReplayRecord | null>(null);
 
+  const isOnlinePlaying = Boolean(online.room && online.room.phase !== 'waiting' && online.playerView);
+  const isSinglePlaying = !isOnlinePlaying && single.inGame && Boolean(single.playerView);
+  const isInActiveTable = !activeReplay && (isOnlinePlaying || isSinglePlaying);
+
+  const activeView = isOnlinePlaying ? online.playerView : single.playerView;
+  const activeSelectedTileId = isOnlinePlaying ? online.selectedTileId : single.selectedTileId;
+  const activeIsDealing = isOnlinePlaying ? online.isDealing : single.isDealing;
+  const activeDispatch = isOnlinePlaying ? online.dispatchAction : single.dispatchAction;
+  const setActiveSelectedTileId = isOnlinePlaying
+    ? online.setSelectedTileId
+    : single.setSelectedTileId;
+
+  // Keyboard shortcuts during live match (Left/Right select tile, Enter/Space discard or pass, Esc deselect/pass, M mute)
+  useEffect(() => {
+    if (!isInActiveTable || !activeView || activeIsDealing) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+      if (e.key === 'm' || e.key === 'M') {
+        single.toggleSfx();
+        return;
+      }
+
+      const mySeat = activeView.viewerSeat;
+
+      if (activeView.phase === 'claim_window') {
+        if (e.key === 'Escape' || e.key === ' ') {
+          const passAct = activeView.legalActions.find((a) => a.type === 'pass');
+          if (passAct) {
+            e.preventDefault();
+            activeDispatch(passAct);
+          }
+        }
+        return;
+      }
+
+      if (activeView.phase === 'self_action' && activeView.turn === mySeat) {
+        const hand = activeView.hand;
+        if (hand.length === 0) return;
+
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          const curIdx =
+            activeSelectedTileId !== null ? hand.indexOf(activeSelectedTileId) : -1;
+          const nextIdx =
+            curIdx === -1
+              ? e.key === 'ArrowLeft'
+                ? hand.length - 1
+                : 0
+              : (curIdx + (e.key === 'ArrowRight' ? 1 : -1) + hand.length) % hand.length;
+          setActiveSelectedTileId(hand[nextIdx]);
+        } else if (e.key === 'Enter' || e.key === ' ') {
+          if (activeSelectedTileId !== null && hand.includes(activeSelectedTileId)) {
+            e.preventDefault();
+            setHoveredTileId(null);
+            activeDispatch({ type: 'discard', seat: mySeat, tile: activeSelectedTileId });
+          }
+        } else if (e.key === 'Escape') {
+          setActiveSelectedTileId(null);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    isInActiveTable,
+    activeView,
+    activeIsDealing,
+    activeSelectedTileId,
+    activeDispatch,
+    setActiveSelectedTileId,
+    single,
+  ]);
+
   // 0. Interactive Replay Playback Mode
   if (activeReplay) {
     return <ReplayViewer record={activeReplay} onClose={() => setActiveReplay(null)} />;
@@ -43,10 +120,7 @@ export function App() {
     );
   }
 
-  // 2. Active Online or Single-Player Match
-  const isOnlinePlaying = Boolean(online.room && online.playerView);
-  const isSinglePlaying = !isOnlinePlaying && single.inGame && Boolean(single.playerView);
-
+  // 2. Lobby
   if (!isOnlinePlaying && !isSinglePlaying) {
     return (
       <>
@@ -72,7 +146,7 @@ export function App() {
     );
   }
 
-  const activeView = isOnlinePlaying ? online.playerView! : single.playerView!;
+  const view = activeView!;
   const activeScores = isOnlinePlaying ? online.scores : single.scores;
   const activeCharacters = isOnlinePlaying ? online.seatCharacters : single.seatCharacters;
   const activeSeatNames = isOnlinePlaying
@@ -81,28 +155,26 @@ export function App() {
   const activeRoundNumber = isOnlinePlaying ? online.room!.roundNumber : single.roundNumber;
   const activeRoomCode = isOnlinePlaying ? online.room!.roomCode : undefined;
   const activeTurnDeadline = isOnlinePlaying ? online.room!.turnDeadline : null;
-  const activeSelectedTileId = isOnlinePlaying ? online.selectedTileId : single.selectedTileId;
   const activeLastDiscard = isOnlinePlaying ? online.lastDiscard : single.lastDiscard;
-  const activeIsDealing = isOnlinePlaying ? online.isDealing : single.isDealing;
   const activeDealEpoch = isOnlinePlaying ? online.dealEpoch : single.dealEpoch;
   const activeFinishDealing = isOnlinePlaying ? online.finishDealing : single.finishDealing;
   const activeTenpaiHints = isOnlinePlaying ? online.tenpaiHints : single.tenpaiHints;
   const activeCallout = isOnlinePlaying ? online.activeCallout : single.activeCallout;
   const activeSettlement = isOnlinePlaying ? online.settlement : single.settlement;
-  const activeDispatch = isOnlinePlaying ? online.dispatchAction : single.dispatchAction;
   const activeLeave = isOnlinePlaying ? online.leaveRoom : single.leaveToLobby;
   const activeNextRound = isOnlinePlaying ? online.nextRound : single.nextRound;
+  const activeLastReplay = isOnlinePlaying ? online.lastReplay : single.lastReplay;
   const canAdvance = isOnlinePlaying ? online.mySeat === online.room!.hostSeat : true;
 
-  const setActiveSelectedTileId = isOnlinePlaying
-    ? online.setSelectedTileId
-    : single.setSelectedTileId;
+  const focusTileId = hoveredTileId ?? activeSelectedTileId;
+  const highlightKind = !activeIsDealing && focusTileId !== null ? tileKindOf(focusTileId) : null;
 
   return (
     <div className="table-viewport">
       <MahjongTableCanvas
-        view={activeView}
+        view={view}
         selectedTileId={activeSelectedTileId}
+        highlightKind={highlightKind}
         lastDiscard={activeLastDiscard}
         isDealing={activeIsDealing}
         dealEpoch={activeDealEpoch}
@@ -121,14 +193,14 @@ export function App() {
           setHoveredTileId(null);
           activeDispatch({
             type: 'discard',
-            seat: activeView.viewerSeat,
+            seat: view.viewerSeat,
             tile: id,
           });
         }}
       />
 
       <SeatHud
-        view={activeView}
+        view={view}
         scores={activeScores}
         characters={activeCharacters}
         seatNames={activeSeatNames}
@@ -142,35 +214,28 @@ export function App() {
       />
 
       <TurnPrompt
-        view={activeView}
+        view={view}
         isDealing={activeIsDealing}
         turnDeadline={activeTurnDeadline}
       />
 
       {!activeIsDealing && (
-        <TenpaiHintBar
-          selectedTileId={hoveredTileId ?? activeSelectedTileId}
-          tenpaiHints={activeTenpaiHints}
-        />
+        <TenpaiHintBar selectedTileId={focusTileId} tenpaiHints={activeTenpaiHints} />
       )}
 
-      {!activeIsDealing && <ActionBar view={activeView} onAction={activeDispatch} />}
+      {!activeIsDealing && <ActionBar view={view} onAction={activeDispatch} />}
 
       <CalloutBanner callout={activeCallout} characters={activeCharacters} />
 
       {activeSettlement && (
         <SettlementModal
-          view={activeView}
+          view={view}
           settlement={activeSettlement}
           scores={activeScores}
           characters={activeCharacters}
           seatNames={activeSeatNames}
           canAdvance={canAdvance}
-          onOpenReplay={
-            !isOnlinePlaying && single.lastReplay
-              ? () => setActiveReplay(single.lastReplay)
-              : undefined
-          }
+          onOpenReplay={activeLastReplay ? () => setActiveReplay(activeLastReplay) : undefined}
           onNextRound={activeNextRound}
           onLeave={activeLeave}
         />

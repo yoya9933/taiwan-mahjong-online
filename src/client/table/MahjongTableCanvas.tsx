@@ -51,6 +51,18 @@ interface HandDealItem {
   batchIdx: number;
 }
 
+interface HandGlideItem {
+  container: Container;
+  fromX: number;
+  toX: number;
+  fromY: number;
+  toY: number;
+  fromAlpha: number;
+  elapsed: number;
+  duration: number;
+  arcHeight: number;
+}
+
 interface OppDealItem {
   container: Container;
   baseY: number;
@@ -112,6 +124,9 @@ export function MahjongTableCanvas({
 
   const dealAnimRef = useRef<DealAnimState | null>(null);
   const handDealItemsRef = useRef<HandDealItem[]>([]);
+  const handGlideItemsRef = useRef<HandGlideItem[]>([]);
+  const prevHandPosRef = useRef<Map<TileId, { x: number; y: number }>>(new Map());
+  const prevHandEpochRef = useRef<number>(-1);
   const oppDealItemsRef = useRef<OppDealItem[]>([]);
   const flowerTraysRef = useRef<Container[]>([]);
 
@@ -274,6 +289,7 @@ export function MahjongTableCanvas({
     runeRingRef.current = null;
     beaconRef.current = null;
     handDealItemsRef.current = [];
+    handGlideItemsRef.current = [];
     oppDealItemsRef.current = [];
     flowerTraysRef.current = [];
     boardLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
@@ -615,21 +631,23 @@ export function MahjongTableCanvas({
       boardLayer.addChild(river);
     }
 
-    // 5. Opponents' 3D Standing Concealed Hands
+    // 5. Opponents' 3D Standing Concealed Hands (anchored to stable meld-adjusted slot count)
     {
       const p2 = curView.players[toAbsSeat(2)];
       const topTileW = Math.max(19, Math.round(24 * scale));
       const topTileH = Math.max(27, Math.round(34 * scale));
       const topStep = topTileW - 0.8;
       const topCenter = project(0, -0.89);
-      const startX = topCenter.x - (p2.handCount * topStep) / 2;
+      const baseTopSlots = Math.max(1, 16 - p2.melds.length * 3);
+      const startX = topCenter.x - (baseTopSlots * topStep) / 2;
       const baseY = topCenter.y - topTileH / 2;
       for (let i = 0; i < p2.handCount; i++) {
+        const extraGap = i >= baseTopSlots ? Math.round(topTileW * 0.35) : 0;
         const t =
           curView.phase === 'round_over' && p2.hand
             ? createOrientedFlatTile(p2.hand[i], topTileW, topTileH, 4, 2).container
             : createTopStandingBackTile(topTileW, topTileH);
-        t.position.set(startX + i * topStep, baseY);
+        t.position.set(startX + i * topStep + extraGap, baseY);
         boardLayer.addChild(t);
         if (curIsDealing) {
           oppDealItemsRef.current.push({
@@ -655,10 +673,12 @@ export function MahjongTableCanvas({
       const sTileW = Math.max(21, Math.round(26 * scale));
       const sTileH = Math.max(14, Math.round(18 * scale));
       const step = sTileH * 0.84;
-      const startOffset = Math.max(0, (len - p.handCount * step) / 2);
+      const baseSideSlots = Math.max(1, 16 - p.melds.length * 3);
+      const startOffset = Math.max(0, (len - baseSideSlots * step) / 2);
 
       for (let i = 0; i < p.handCount; i++) {
-        const dist = startOffset + i * step;
+        const extraGap = i >= baseSideSlots ? Math.round(step * 0.45) : 0;
+        const dist = startOffset + i * step + extraGap;
         const pScale = 0.8 + 0.2 * (dist / len);
         const w = Math.round(sTileW * pScale);
         const h = Math.round(sTileH * pScale);
@@ -814,12 +834,17 @@ export function MahjongTableCanvas({
         ? [...rawHand.filter((id) => id !== drawnTileId), drawnTileId]
         : rawHand;
 
+    // Anchor tile size and left edge to the full (standing + 1 drawn slot) budget so
+    // drawing/discarding (16 <-> 17 tiles) NEVER resizes or shifts the standing hand!
+    const standingSlots = Math.max(1, 16 - p0.melds.length * 3);
+    const fullSlotCount = Math.max(standingSlots + 1, hand.length);
     const reservedRight = hasBottomRightTray ? trayWidth + 48 * scale : 36;
     const availableW = Math.max(320, W - 36 - reservedRight);
-    const drawnGap = drawnTileId !== null ? Math.max(10, Math.round(15 * scale)) : 0;
+    const stableDrawnGap = Math.max(10, Math.round(15 * scale));
+    const drawnGap = drawnTileId !== null ? stableDrawnGap : 0;
     const rawTileW = Math.min(
       54,
-      Math.max(30, Math.floor((availableW - 24 - drawnGap) / Math.max(1, hand.length)) - 2),
+      Math.max(30, Math.floor((availableW - 24 - stableDrawnGap) / fullSlotCount) - 2),
     );
     const handDims = {
       w: rawTileW,
@@ -827,11 +852,18 @@ export function MahjongTableCanvas({
       depth: Math.max(5, Math.round(rawTileW * 0.14)),
     };
     const handGap = 1.5;
-    const handTotalW = hand.length * (handDims.w + handGap) + drawnGap;
+    const stableTotalW = fullSlotCount * (handDims.w + handGap) + stableDrawnGap;
     const handX = hasBottomRightTray
-      ? Math.max(24, (W - reservedRight - handTotalW) * 0.5)
-      : (W - handTotalW) * 0.5;
+      ? Math.max(24, (W - reservedRight - stableTotalW) * 0.5)
+      : (W - stableTotalW) * 0.5;
     const handY = H - handDims.h - Math.max(16, Math.round(20 * scale));
+
+    // Reset previous hand positions on a brand-new deal round
+    if (curIsDealing || prevHandEpochRef.current !== curDealEpoch) {
+      prevHandPosRef.current.clear();
+      prevHandEpochRef.current = curDealEpoch;
+    }
+    const nextHandPositions = new Map<TileId, { x: number; y: number }>();
 
     // Scrambled initial deal positions (keep 17th extra dealer tile in batch 4 if present, or scramble all 16 + extra 17th!)
     const mainCount = drawnTileId !== null ? hand.length - 1 : hand.length;
@@ -851,6 +883,7 @@ export function MahjongTableCanvas({
       const sortedX = handX + idx * (handDims.w + handGap) + (isNewlyDrawn ? drawnGap : 0);
       const baseY = handY - (isSelected ? 18 : 0);
       tile.position.set(sortedX, baseY);
+      nextHandPositions.set(tileId, { x: sortedX, y: handY });
 
       if (curIsDealing) {
         const unsortedSlot = isNewlyDrawn ? idx : scrambledMain[idx];
@@ -865,7 +898,40 @@ export function MahjongTableCanvas({
           baseY,
           batchIdx: Math.floor(unsortedSlot / 4),
         });
-      } else if (isHumanDiscardTurn) {
+      } else {
+        const prevPos = prevHandPosRef.current.get(tileId);
+        if (prevPos && Math.abs(prevPos.x - sortedX) > 2) {
+          const travel = Math.abs(sortedX - prevPos.x);
+          tile.x = prevPos.x;
+          handGlideItemsRef.current.push({
+            container: tile,
+            fromX: prevPos.x,
+            toX: sortedX,
+            fromY: baseY,
+            toY: baseY,
+            fromAlpha: 1,
+            elapsed: 0,
+            duration: travel > handDims.w * 2 ? 0.22 : 0.16,
+            arcHeight: travel > handDims.w * 2 ? 10 : 0,
+          });
+        } else if (!prevPos && isNewlyDrawn && prevHandPosRef.current.size > 0) {
+          tile.y = baseY - 24;
+          tile.alpha = 0;
+          handGlideItemsRef.current.push({
+            container: tile,
+            fromX: sortedX,
+            toX: sortedX,
+            fromY: baseY - 24,
+            toY: baseY,
+            fromAlpha: 0,
+            elapsed: 0,
+            duration: 0.18,
+            arcHeight: 0,
+          });
+        }
+      }
+
+      if (!curIsDealing && isHumanDiscardTurn) {
         tile.eventMode = 'static';
         tile.cursor = 'pointer';
 
@@ -918,6 +984,10 @@ export function MahjongTableCanvas({
 
       boardLayer.addChild(tile);
     });
+
+    if (!curIsDealing) {
+      prevHandPosRef.current = nextHandPositions;
+    }
 
     // 8. Floating animated golden-cyan beacon pointer above the latest discarded tile
     if (latestTileGlobalPos && curView.phase !== 'round_over') {
@@ -1025,6 +1095,25 @@ export function MahjongTableCanvas({
           const dtSec = Math.min(0.05, ticker.deltaMS / 1000);
           dealAnimRef.current.elapsedSec += dtSec;
           applyDealFrame(dealAnimRef.current);
+        }
+
+        if (handGlideItemsRef.current.length > 0) {
+          const dtSec = Math.min(0.05, ticker.deltaMS / 1000);
+          let anyActive = false;
+          for (const g of handGlideItemsRef.current) {
+            if (g.elapsed >= g.duration) continue;
+            g.elapsed = Math.min(g.duration, g.elapsed + dtSec);
+            const p = g.elapsed / g.duration;
+            const ease = 1 - Math.pow(1 - p, 3);
+            g.container.x = g.fromX + (g.toX - g.fromX) * ease;
+            g.container.y =
+              g.fromY + (g.toY - g.fromY) * ease - g.arcHeight * Math.sin(p * Math.PI);
+            g.container.alpha = g.fromAlpha + (1 - g.fromAlpha) * ease;
+            if (g.elapsed < g.duration) anyActive = true;
+          }
+          if (!anyActive) {
+            handGlideItemsRef.current = [];
+          }
         }
       });
 
