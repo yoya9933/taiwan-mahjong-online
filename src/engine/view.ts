@@ -1,0 +1,75 @@
+import { getLegalActions } from './actions';
+import { drawableRemaining } from './claims';
+import type { PlayerView, PublicMeld, PublicPlayerView, RoundState, Seat } from './state';
+import { sortTileIds } from './tiles';
+
+function projectMelds(
+  state: RoundState,
+  ownerSeat: Seat,
+  viewerSeat: Seat,
+): PublicMeld[] {
+  const revealAll = state.phase === 'round_over' || ownerSeat === viewerSeat;
+  return state.players[ownerSeat].melds.map((m) => {
+    if (m.kind === 'kong_concealed' && !revealAll) {
+      return {
+        kind: m.kind,
+        tiles: m.tiles.map(() => null),
+        fromSeat: m.fromSeat,
+        claimedTile: m.claimedTile,
+      };
+    }
+    return {
+      kind: m.kind,
+      tiles: [...m.tiles],
+      fromSeat: m.fromSeat,
+      claimedTile: m.claimedTile,
+    };
+  });
+}
+
+export function projectViewForSeat(state: RoundState, viewerSeat: Seat): PlayerView {
+  const revealAll = state.phase === 'round_over';
+
+  const players = state.players.map((p): PublicPlayerView => {
+    const showHand = revealAll || p.seat === viewerSeat;
+    return {
+      seat: p.seat,
+      handCount: p.hand.length,
+      ...(showHand ? { hand: sortTileIds(p.hand) } : {}),
+      melds: projectMelds(state, p.seat, viewerSeat),
+      flowers: [...p.flowers],
+      discards: [...p.discards],
+      furitenUntilDraw: p.furitenUntilDraw,
+    };
+  }) as [PublicPlayerView, PublicPlayerView, PublicPlayerView, PublicPlayerView];
+
+  const pendingClaim = state.pendingClaim
+    ? {
+        kind: state.pendingClaim.kind,
+        fromSeat: state.pendingClaim.fromSeat,
+        targetTile: state.pendingClaim.targetTile,
+        eligibleSeats: [...state.pendingClaim.eligibleSeats],
+        respondedSeats: state.pendingClaim.eligibleSeats.filter(
+          (s) => state.pendingClaim!.responses[s] !== undefined,
+        ),
+      }
+    : null;
+
+  return {
+    viewerSeat,
+    dealer: state.dealer,
+    dealerStreak: state.dealerStreak,
+    prevailingWind: state.prevailingWind,
+    turn: state.turn,
+    phase: state.phase,
+    remainingTiles: drawableRemaining(state),
+    hand: sortTileIds(state.players[viewerSeat].hand),
+    lastDrawnTile:
+      state.phase === 'self_action' && state.turn === viewerSeat ? state.lastDrawnTile : null,
+    players,
+    pendingClaim,
+    legalActions: getLegalActions(state, viewerSeat),
+    result: state.result ? { ...state.result, winners: [...state.result.winners] } : null,
+    config: { ...state.config },
+  };
+}

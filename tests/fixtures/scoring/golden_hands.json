@@ -1,0 +1,485 @@
+[
+  {
+    "name": "ping_hu_basic",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 9, 10, 11, 13, 14, 15, 19, 20, 26, 26],
+    "melds": [],
+    "flowerKinds": [],
+    "winKind": 18,
+    "winType": "discard",
+    "expectedTotalTai": 3,
+    "expectedItemIds": ["menqing", "ping_hu"]
+  },
+  {
+    "name": "ping_hu_blocked_by_single_wait",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 9, 10, 11, 13, 14, 15, 18, 20, 26, 26],
+    "melds": [],
+    "flowerKinds": [],
+    "winKind": 19,
+    "winType": "discard",
+    "expectedTotalTai": 2,
+    "expectedItemIds": ["menqing", "single_wait"]
+  },
+  {
+    "name": "ping_hu_blocked_by_flower",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 9, 10, 11, 13, 14, 15, 19, 20, 26, 26],
+    "melds": [],
+    "flowerKinds": [35],
+    "winKind": 18,
+    "winType": "discard",
+    "expectedTotalTai": 1,
+    "expectedItemIds": ["menqing"]
+  },
+  {
+    "name": "ping_hu_open_melds",
+    "seatWind": 1,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 19, 20, 26, 26],
+    "melds": [
+      { "kind": "chow", "tileKinds": [9, 10, 11] },
+      { "kind": "chow", "tileKinds": [13, 14, 15] }
+    ],
+    "flowerKinds": [],
+    "winKind": 18,
+    "winType": "discard",
+    "expectedTotalTai": 2,
+    "expectedItemIds": ["ping_hu"]
+  },
+  {
+    "name": "menqing_self_draw_one_mo_three",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 9, 10, 11, 13, 14, 15, 18, 19, 20, 26, 26],
+    "melds": [],
+    "flowerKinds": [],
+    "winKind": 18,
+    "winType": "self_draw",
+    "expectedTotalTai": 3,
+    "expectedItemIds": ["menqing_self_draw"]
+  },
+  {
+    "name": "menqing_self_draw_with_concealed_kong_single_wait",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 9, 10, 11, 18, 19, 20, 26, 26],
+    "melds": [
+      { "kind": "kong_concealed", "tileKinds": [17, 17, 17, 17] }
+    ],
+    "flowerKinds": [],
+    "winKind": 26,
+    "winType": "self_draw",
+    "expectedTotalTai": 4,
+    "expectedItemIds": ["menqing_self_draw", "single_wait"]
+  },
+  {
+    "name": "proper_flowers_both_for_east",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 13, 14, 15, 19, 20, 26, 26],
+    "melds": [
+      { "kind": "chow", "tileKinds": [9, 10, 11] }
+    ],
+    "flowerKinds": [34, 38],
+    "winKind": 18,
+    "winType": "discard",
+    "expectedTotalTai": 2,
+    "expectedItemIds": ["proper_flower_season", "proper_flower_plant"]
+  },
+  {
+    "name": "flower_gong_seasons_no_double_count",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 13, 14, 15, 19, 20, 26, 26],
+    "melds": [
+      { "kind": "chow", "tileKinds": [9, 10, 11] }
+    ],
+    "flowerKinds": [34, 35, 36, 37],
+    "winKind": 18,
+    "winType": "discard",
+    "expectedTotalTai": 2,
+    "expectedItemIds": ["flower_gong_seasons"]
+  },
+  {
+    "name": "double_flower_gong",
+    "seatWind": 2,
+    "prevailingWind": 1,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 13, 14, 15, 19, 20, 26, 26],
+    "melds": [
+      { "kind": "chow", "tileKinds": [9, 10, 11] }
+    ],
+    "flowerKinds": [34, 35, 36, 37, 38, 39, 40, 41],
+    "winKind": 18,
+    "winType": "discard",
+    "expectedTotalTai": 4,
+    "expectedItemIds": ["flower_gong_seasons", "flower_gong_plants"]
+  },
+  {
+    "name": "prevailing_and_seat_wind_stack",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [10, 11, 18, 19, 20, 21, 22, 23, 26, 26],
+    "melds": [
+      { "kind": "pung", "tileKinds": [27, 27, 27] },
+      { "kind": "chow", "tileKinds": [0, 1, 2] }
+    ],
+    "flowerKinds": [],
+    "winKind": 9,
+    "winType": "discard",
+    "expectedTotalTai": 2,
+    "expectedItemIds": ["prevailing_wind", "seat_wind"]
+  },
+  {
+    "name": "big_three_dragons",
+    "seatWind": 1,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 10, 11, 26, 26],
+    "melds": [
+      { "kind": "pung", "tileKinds": [31, 31, 31] },
+      { "kind": "pung", "tileKinds": [32, 32, 32] },
+      { "kind": "pung", "tileKinds": [33, 33, 33] }
+    ],
+    "flowerKinds": [],
+    "winKind": 9,
+    "winType": "discard",
+    "expectedTotalTai": 8,
+    "expectedItemIds": ["big_three_dragons"]
+  },
+  {
+    "name": "small_three_dragons",
+    "seatWind": 1,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [10, 11, 18, 19, 20, 33, 33],
+    "melds": [
+      { "kind": "pung", "tileKinds": [31, 31, 31] },
+      { "kind": "pung", "tileKinds": [32, 32, 32] },
+      { "kind": "chow", "tileKinds": [0, 1, 2] }
+    ],
+    "flowerKinds": [],
+    "winKind": 9,
+    "winType": "discard",
+    "expectedTotalTai": 4,
+    "expectedItemIds": ["small_three_dragons"]
+  },
+  {
+    "name": "big_four_winds",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [10, 11, 26, 26],
+    "melds": [
+      { "kind": "pung", "tileKinds": [27, 27, 27] },
+      { "kind": "pung", "tileKinds": [28, 28, 28] },
+      { "kind": "pung", "tileKinds": [29, 29, 29] },
+      { "kind": "pung", "tileKinds": [30, 30, 30] }
+    ],
+    "flowerKinds": [],
+    "winKind": 9,
+    "winType": "discard",
+    "expectedTotalTai": 16,
+    "expectedItemIds": ["big_four_winds"]
+  },
+  {
+    "name": "small_four_winds",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [10, 11, 30, 30],
+    "melds": [
+      { "kind": "pung", "tileKinds": [27, 27, 27] },
+      { "kind": "pung", "tileKinds": [28, 28, 28] },
+      { "kind": "pung", "tileKinds": [29, 29, 29] },
+      { "kind": "chow", "tileKinds": [0, 1, 2] }
+    ],
+    "flowerKinds": [],
+    "winKind": 9,
+    "winType": "discard",
+    "expectedTotalTai": 8,
+    "expectedItemIds": ["small_four_winds"]
+  },
+  {
+    "name": "qing_yi_se_ping_hu",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [3, 4, 5, 6, 7, 8, 0, 1, 2, 4, 5, 8, 8],
+    "melds": [
+      { "kind": "chow", "tileKinds": [0, 1, 2] }
+    ],
+    "flowerKinds": [],
+    "winKind": 3,
+    "winType": "discard",
+    "expectedTotalTai": 10,
+    "expectedItemIds": ["qing_yi_se", "ping_hu"]
+  },
+  {
+    "name": "hun_yi_se",
+    "seatWind": 1,
+    "prevailingWind": 1,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 8, 8],
+    "melds": [
+      { "kind": "pung", "tileKinds": [27, 27, 27] }
+    ],
+    "flowerKinds": [],
+    "winKind": 0,
+    "winType": "discard",
+    "expectedTotalTai": 4,
+    "expectedItemIds": ["hun_yi_se"]
+  },
+  {
+    "name": "zi_yi_se_big_four_winds_dragon_all_pungs",
+    "seatWind": 2,
+    "prevailingWind": 3,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [30, 30, 30, 31, 31, 31, 32],
+    "melds": [
+      { "kind": "pung", "tileKinds": [27, 27, 27] },
+      { "kind": "pung", "tileKinds": [28, 28, 28] },
+      { "kind": "pung", "tileKinds": [29, 29, 29] }
+    ],
+    "flowerKinds": [],
+    "winKind": 32,
+    "winType": "discard",
+    "expectedTotalTai": 38,
+    "expectedItemIds": ["big_four_winds", "dragon_zhong", "zi_yi_se", "all_pungs", "single_wait"]
+  },
+  {
+    "name": "five_concealed_self_draw_all_pungs",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 0, 0, 4, 4, 4, 9, 9, 9, 18, 18, 18, 22, 22, 22, 26, 26],
+    "melds": [],
+    "flowerKinds": [],
+    "winKind": 26,
+    "winType": "self_draw",
+    "expectedTotalTai": 16,
+    "expectedItemIds": ["menqing_self_draw", "all_pungs", "five_concealed", "single_wait"]
+  },
+  {
+    "name": "four_concealed_pair_wait_discard",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 0, 0, 4, 4, 4, 9, 9, 9, 18, 18, 18, 26],
+    "melds": [
+      { "kind": "chow", "tileKinds": [10, 11, 12] }
+    ],
+    "flowerKinds": [],
+    "winKind": 26,
+    "winType": "discard",
+    "expectedTotalTai": 6,
+    "expectedItemIds": ["four_concealed", "single_wait"]
+  },
+  {
+    "name": "four_concealed_downgraded_to_three_on_discard",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 0, 0, 4, 4, 4, 9, 9, 9, 18, 18, 26, 26],
+    "melds": [
+      { "kind": "chow", "tileKinds": [10, 11, 12] }
+    ],
+    "flowerKinds": [],
+    "winKind": 18,
+    "winType": "discard",
+    "expectedTotalTai": 2,
+    "expectedItemIds": ["three_concealed"]
+  },
+  {
+    "name": "ambiguity_picks_highest_tai_four_concealed",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 0, 0, 1, 1, 1, 2, 2, 2, 17, 17, 17, 22, 23, 24, 26, 26],
+    "melds": [],
+    "flowerKinds": [],
+    "winKind": 26,
+    "winType": "self_draw",
+    "expectedTotalTai": 9,
+    "expectedItemIds": ["menqing_self_draw", "four_concealed", "single_wait"]
+  },
+  {
+    "name": "all_claimed_quan_qiu_ren",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [26],
+    "melds": [
+      { "kind": "chow", "tileKinds": [0, 1, 2] },
+      { "kind": "chow", "tileKinds": [3, 4, 5] },
+      { "kind": "chow", "tileKinds": [9, 10, 11] },
+      { "kind": "chow", "tileKinds": [12, 13, 14] },
+      { "kind": "chow", "tileKinds": [18, 19, 20] }
+    ],
+    "flowerKinds": [],
+    "winKind": 26,
+    "winType": "discard",
+    "expectedTotalTai": 2,
+    "expectedItemIds": ["all_claimed"]
+  },
+  {
+    "name": "kong_bloom_plus_sea_moon",
+    "seatWind": 1,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 13, 14, 15, 18, 19, 20, 26, 26],
+    "melds": [
+      { "kind": "kong_exposed", "tileKinds": [9, 9, 9, 9] }
+    ],
+    "flowerKinds": [],
+    "winKind": 18,
+    "winType": "self_draw",
+    "isKongDraw": true,
+    "isLastTile": true,
+    "expectedTotalTai": 3,
+    "expectedItemIds": ["self_draw", "kong_bloom", "sea_moon"]
+  },
+  {
+    "name": "rob_kong_win",
+    "seatWind": 1,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 13, 14, 15, 19, 20, 26, 26],
+    "melds": [
+      { "kind": "chow", "tileKinds": [9, 10, 11] }
+    ],
+    "flowerKinds": [],
+    "winKind": 18,
+    "winType": "rob_kong",
+    "expectedTotalTai": 3,
+    "expectedItemIds": ["ping_hu", "rob_kong"]
+  },
+  {
+    "name": "river_fish_last_discard",
+    "seatWind": 1,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 13, 14, 15, 19, 20, 26, 26],
+    "melds": [
+      { "kind": "chow", "tileKinds": [9, 10, 11] }
+    ],
+    "flowerKinds": [],
+    "winKind": 18,
+    "winType": "discard",
+    "isLastTile": true,
+    "expectedTotalTai": 3,
+    "expectedItemIds": ["ping_hu", "river_fish"]
+  },
+  {
+    "name": "eight_flowers_special",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 9, 10, 11, 13, 14, 15, 19, 20, 26, 26],
+    "melds": [],
+    "flowerKinds": [34, 35, 36, 37, 38, 39, 40, 41],
+    "winKind": 41,
+    "winType": "eight_flowers",
+    "expectedTotalTai": 8,
+    "expectedItemIds": ["eight_flowers"]
+  },
+  {
+    "name": "seven_steal_one_special",
+    "seatWind": 1,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 9, 10, 11, 13, 14, 15, 19, 20, 26, 26],
+    "melds": [],
+    "flowerKinds": [34, 35, 36, 37, 38, 39, 40],
+    "winKind": 41,
+    "winType": "seven_steal_one",
+    "expectedTotalTai": 8,
+    "expectedItemIds": ["seven_steal_one"]
+  },
+  {
+    "name": "heavenly_win_menqing_self_draw",
+    "seatWind": 0,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 9, 10, 11, 13, 14, 15, 18, 19, 20, 26, 26],
+    "melds": [],
+    "flowerKinds": [],
+    "winKind": 18,
+    "winType": "self_draw",
+    "isHeavenlyWin": true,
+    "expectedTotalTai": 27,
+    "expectedItemIds": ["menqing_self_draw", "heavenly_win"]
+  },
+  {
+    "name": "earthly_win_and_ready",
+    "seatWind": 1,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 9, 10, 11, 13, 14, 15, 18, 19, 20, 26, 26],
+    "melds": [],
+    "flowerKinds": [],
+    "winKind": 18,
+    "winType": "self_draw",
+    "isEarthlyWin": true,
+    "expectedTotalTai": 19,
+    "expectedItemIds": ["menqing_self_draw", "earthly_win"]
+  },
+  {
+    "name": "human_win_and_earthly_ready",
+    "seatWind": 1,
+    "prevailingWind": 0,
+    "dealer": 0,
+    "dealerStreak": 0,
+    "handKinds": [0, 1, 2, 3, 4, 5, 9, 10, 11, 13, 14, 15, 19, 20, 26, 26],
+    "melds": [],
+    "flowerKinds": [],
+    "winKind": 18,
+    "winType": "discard",
+    "isHumanWin": true,
+    "isEarthlyReady": true,
+    "expectedTotalTai": 15,
+    "expectedItemIds": ["menqing", "ping_hu", "human_win", "earthly_ready"]
+  }
+]

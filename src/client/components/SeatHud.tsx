@@ -1,0 +1,186 @@
+import { tileKindOf, type MeldKind, type PlayerView, type Seat } from '../../engine';
+import type { CharacterProfile } from '../characters';
+import { TileBadge } from './TileBadge';
+
+interface SeatHudProps {
+  view: PlayerView;
+  scores: [number, number, number, number];
+  characters: [CharacterProfile, CharacterProfile, CharacterProfile, CharacterProfile];
+  seatNames?: [string, string, string, string];
+  roomCode?: string | null;
+  roundNumber: number;
+  sfxEnabled: boolean;
+  voiceEnabled: boolean;
+  onToggleSfx: () => void;
+  onToggleVoice: () => void;
+  onLeave: () => void;
+}
+
+const WIND_LABELS = ['東', '南', '西', '北'] as const;
+
+const REL_SEAT_CORNER_CLASSES: Record<Seat, string> = {
+  0: 'seat-top-left',
+  1: 'seat-mid-right is-mirrored',
+  2: 'seat-top-right is-mirrored',
+  3: 'seat-mid-left',
+};
+
+function meldTagLabel(kind: MeldKind): { text: string; cls: string } {
+  switch (kind) {
+    case 'chow':
+      return { text: '吃', cls: 'tag-chow' };
+    case 'pung':
+      return { text: '碰', cls: 'tag-pung' };
+    case 'kong_concealed':
+      return { text: '暗槓', cls: 'tag-kong' };
+    default:
+      return { text: '槓', cls: 'tag-kong' };
+  }
+}
+
+export function SeatHud({
+  view,
+  scores,
+  characters,
+  seatNames,
+  roomCode,
+  roundNumber,
+  sfxEnabled,
+  voiceEnabled,
+  onToggleSfx,
+  onToggleVoice,
+  onLeave,
+}: SeatHudProps) {
+  const mySeat = view.viewerSeat;
+
+  return (
+    <>
+      <div className="top-bar-hud">
+        <div className="round-plaque">
+          {roomCode && (
+            <>
+              <span className="room-code-chip">房 {roomCode}</span>
+              <span className="divider">|</span>
+            </>
+          )}
+          <span className="plaque-wind">
+            {WIND_LABELS[view.prevailingWind]}風第 {roundNumber} 局
+          </span>
+          <span className="divider">|</span>
+          <span className="tile-mini-icon" aria-hidden="true" />
+          <span className="plaque-count">{view.remainingTiles}</span>
+          {view.dealerStreak > 0 && (
+            <>
+              <span className="divider">|</span>
+              <span className="streak-tag">
+                連 {view.dealerStreak} 拉 {view.dealerStreak}
+              </span>
+            </>
+          )}
+        </div>
+
+        <div className="top-bar-controls">
+          <button
+            type="button"
+            className={`btn-audio ${sfxEnabled ? '' : 'is-muted'}`}
+            onClick={onToggleSfx}
+            title={sfxEnabled ? '關閉音效' : '開啟音效'}
+          >
+            {sfxEnabled ? '🔊 音效' : '🔇 靜音'}
+          </button>
+          <button
+            type="button"
+            className={`btn-audio ${voiceEnabled ? '' : 'is-muted'}`}
+            onClick={onToggleVoice}
+            title={voiceEnabled ? '關閉喊牌語音' : '開啟喊牌語音'}
+          >
+            {voiceEnabled ? '🗣️ 語音' : '🗣️ 關'}
+          </button>
+          <button type="button" className="btn-exit" onClick={onLeave}>
+            大廳
+          </button>
+        </div>
+      </div>
+
+      {([0, 1, 2, 3] as Seat[]).map((seat) => {
+        const relSeat = ((seat - mySeat + 4) % 4) as Seat;
+        const char = characters[seat];
+        const p = view.players[seat];
+        const seatWind = ((seat - view.dealer + 4) % 4) as 0 | 1 | 2 | 3;
+        const isTurn = view.turn === seat && view.phase !== 'round_over';
+        const isDealer = view.dealer === seat;
+        const displayName = seatNames?.[seat] || char.name;
+        const showHudMeldDock = seat !== mySeat && (p.melds.length > 0 || p.flowers.length > 0);
+
+        return (
+          <div key={seat} className={`seat-anchor ${REL_SEAT_CORNER_CLASSES[relSeat]}`}>
+            <div className={`seat-badge ${isTurn ? 'is-active-turn' : ''}`}>
+              <div
+                className="seat-avatar"
+                style={{
+                  borderColor: isTurn ? '#fde047' : char.secondaryColor,
+                  background: `linear-gradient(145deg, ${char.accentColor}, #0d1b26)`,
+                }}
+              >
+                {char.portraitUrl ? (
+                  <img src={char.portraitUrl} alt={char.name} />
+                ) : (
+                  <span>{char.monogram}</span>
+                )}
+              </div>
+
+              <div className="seat-info">
+                <div className="seat-name-row">
+                  <strong>{seat === mySeat ? `${displayName} (你)` : displayName}</strong>
+                  {isDealer && <span className="dealer-chip">莊</span>}
+                </div>
+                <div className="seat-score-row">
+                  <span className="coin-dot" aria-hidden="true" />
+                  <span className="seat-score">{scores[seat].toLocaleString()}</span>
+                </div>
+              </div>
+
+              <span className={`wind-medallion ${isDealer ? 'is-east' : ''}`}>
+                {WIND_LABELS[seatWind]}
+              </span>
+            </div>
+
+            {showHudMeldDock && (
+              <div className="seat-melds-dock" aria-label={`${displayName} 副露與花牌`}>
+                {p.melds.map((meld, mi) => {
+                  const tag = meldTagLabel(meld.kind);
+                  return (
+                    <div key={mi} className="hud-meld-group">
+                      <span className={`hud-meld-tag ${tag.cls}`}>{tag.text}</span>
+                      <div className="hud-meld-tiles">
+                        {meld.tiles.map((tid, ti) => (
+                          <TileBadge
+                            key={ti}
+                            kind={tid === null ? null : tileKindOf(tid)}
+                            size="md"
+                            highlight={tid !== null && tid === meld.claimedTile}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {p.flowers.length > 0 && (
+                  <div className="hud-flower-group">
+                    <span className="hud-meld-tag tag-flower">花</span>
+                    <div className="hud-meld-tiles">
+                      {p.flowers.map((fid) => (
+                        <TileBadge key={fid} kind={tileKindOf(fid)} size="sm" />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
