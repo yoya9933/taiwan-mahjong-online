@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { tileKindOf, type MeldKind, type PlayerView, type Seat } from '../../engine';
 import type { CharacterProfile } from '../characters';
 import { TileBadge } from './TileBadge';
@@ -16,6 +17,7 @@ interface SeatHudProps {
   onToggleSfx: () => void;
   onToggleVoice: () => void;
   onLeave: () => void;
+  autoPlayMenu?: ReactNode;
 }
 
 const WIND_LABELS = ['東', '南', '西', '北'] as const;
@@ -53,6 +55,7 @@ export function SeatHud({
   onToggleBgm,
   onToggleSfx,
   onToggleVoice,
+  autoPlayMenu,
   onLeave,
 }: SeatHudProps) {
   const mySeat = view.viewerSeat;
@@ -108,6 +111,7 @@ export function SeatHud({
           >
             {voiceEnabled ? '🗣️ 語音' : '🗣️ 關'}
           </button>
+          {autoPlayMenu}
           <button type="button" className="btn-exit" onClick={onLeave}>
             大廳
           </button>
