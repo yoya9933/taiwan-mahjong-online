@@ -28,6 +28,8 @@ import type {
   S2CMessage,
 } from '../src/shared/protocol';
 
+import { isStampId, STAMP_COOLDOWN_MS, type StampId } from '../src/shared/stamps';
+
 const BOT_NAMES = ['林清禾 (AI)', '陳宇軒 (AI)', '蘇語晴 (AI)', '周明遠 (AI)'] as const;
 const DEFAULT_CHARS = ['lin-qinghe', 'chen-yuxuan', 'su-yuqing', 'zhou-mingyuan'] as const;
 
@@ -61,6 +63,8 @@ export interface PersistedRoomData {
   seats: [InternalSeat, InternalSeat, InternalSeat, InternalSeat];
   roundState: RoundState | null;
   settlement: RoundSettlement | null;
+  // Persist only the cooldown, not a chat history or any additional game actions.
+  lastStampAt?: Partial<Record<Seat, number>>;
 }
 
 function presetToConfig(key: RulePresetKey): RuleConfig {
@@ -197,6 +201,10 @@ export class RoomController {
 
       case 'action':
         this.handlePlayerAction(clientId, msg.seq, msg.action);
+        return;
+
+      case 'stamp':
+        this.handleStamp(clientId, msg.stampId);
         return;
     }
   }
@@ -663,6 +671,26 @@ export class RoomController {
         : state.config.turnTimeoutSec;
     this.data.turnDeadline = now + timeoutSec * 1000;
     this.adapter.scheduleAlarm(this.data.turnDeadline);
+  }
+
+  private handleStamp(clientId: string, stampId: StampId): void {
+    if (this.data.phase !== 'playing' || !isStampId(stampId)) return;
+    const seat = this.clientToSeat.get(clientId);
+    if (seat === undefined) return;
+    const sender = this.data.seats[seat];
+    if (sender.kind !== 'human' || !sender.connected || sender.clientId !== clientId) return;
+
+    const now = this.adapter.now();
+    const last = this.data.lastStampAt?.[seat];
+    if (last !== undefined && now - last < STAMP_COOLDOWN_MS) return;
+    (this.data.lastStampAt ??= {})[seat] = now;
+
+    const message: S2CMessage = { t: 'stamp', seat, stampId };
+    for (const player of this.data.seats) {
+      if (player.kind === 'human' && player.connected && player.clientId) {
+        this.adapter.send(player.clientId, message);
+      }
+    }
   }
 
   private broadcastRoom(): void {

@@ -1,4 +1,5 @@
 import type { BotDifficulty } from '../ai';
+import type { StampId } from './stamps';
 import type {
   GameEvent,
   PlayerAction,
@@ -42,6 +43,7 @@ export type C2SMessage =
   | { t: 'start_match' }
   | { t: 'next_round' }
   | { t: 'action'; seq: number; action: PlayerAction }
+  | { t: 'stamp'; stampId: StampId }
   | { t: 'ping' };
 
 export interface OnlineReplayPayload {
@@ -65,4 +67,5 @@ export type S2CMessage =
       replay?: OnlineReplayPayload | null;
     }
   | { t: 'error'; code: string; message: string }
+  | { t: 'stamp'; seat: Seat; stampId: StampId }
   | { t: 'pong' };

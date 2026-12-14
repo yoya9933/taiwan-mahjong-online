@@ -1921,3 +1921,44 @@ body,
   .turn-prompt small { display: none; }
   .tenpai-hint-bar { bottom: 298px; max-width: calc(100% - 16px); }
 }
+
+/* Ephemeral table stamps: reuse each original character portrait and accent. */
+.stamp-menu summary { list-style: none; white-space: nowrap; }
+.stamp-menu summary::-webkit-details-marker { display: none; }
+.stamp-menu[open] summary { border-color: var(--gold); }
+.stamp-picker {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 35;
+  width: min(252px, calc(100vw - 24px)); box-sizing: border-box;
+  padding: 12px; border-radius: 14px; border: 1px solid rgba(242,196,100,.65);
+  background: #132437; color: #f8edd5; box-shadow: 0 12px 28px rgba(0,0,0,.45);
+}
+.stamp-picker-title { font-size: .9rem; font-weight: 800; }
+.stamp-picker p, .stamp-picker small { display: block; margin: 6px 0; font-size: .72rem; color: #cbd5e1; }
+.stamp-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+.stamp-grid button {
+  min-height: 40px; padding: 6px; border: 1px solid rgba(242,196,100,.45);
+  border-radius: 9px; background: #253d50; color: #fff4d6; cursor: pointer;
+  font-size: .82rem; font-weight: 700;
+}
+.stamp-grid button:disabled { opacity: .45; cursor: default; }
+.stamp-grid button:focus-visible, .stamp-menu summary:focus-visible { outline: 2px solid #f8d37c; outline-offset: 2px; }
+.seat-stamp-bubble {
+  position: absolute; top: 100%; left: 0; z-index: 25;
+  display: flex; align-items: center; gap: 5px; padding: 4px 8px;
+  max-width: 100%; box-sizing: border-box; border: 1.5px solid #f2c464;
+  border-radius: 12px; background: #142437; color: #fff4d6;
+  font-size: .83rem; font-weight: 800; white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0,0,0,.45); pointer-events: none;
+  animation: stampPop .18s ease-out;
+}
+.seat-anchor.is-mirrored .seat-stamp-bubble { left: auto; right: 0; }
+.seat-stamp-bubble img { width: 30px; height: 30px; object-fit: cover; border-radius: 7px; }
+.stamp-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@keyframes stampPop { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: scale(1); } }
+@media (max-width: 600px) {
+  .stamp-menu summary { min-height: 30px; display: flex; align-items: center; padding: 4px 10px; box-sizing: border-box; }
+  .stamp-picker { max-width: calc(100vw - 24px); }
+  .seat-stamp-bubble { top: 14px; font-size: .72rem; padding: 3px 5px; }
+  .seat-stamp-bubble img { width: 22px; height: 22px; }
+}
+@media (prefers-reduced-motion: reduce) { .seat-stamp-bubble { animation: none; } }

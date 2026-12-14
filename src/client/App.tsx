@@ -40,7 +40,7 @@ export function App() {
 
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (target?.closest('input, textarea, button, summary, select, a, [contenteditable="true"]')) return;
 
       if (e.key === 'm' || e.key === 'M') {
         single.toggleSfx();
@@ -210,6 +210,8 @@ export function App() {
         voiceEnabled={single.voiceEnabled}
         onToggleSfx={single.toggleSfx}
         onToggleVoice={single.toggleVoice}
+        stamps={isOnlinePlaying && online.status === 'connected' && online.room?.phase === 'playing' ? online.stamps : undefined}
+        onSendStamp={isOnlinePlaying && online.status === 'connected' && online.room?.phase === 'playing' ? online.sendStamp : undefined}
         onLeave={activeLeave}
       />
 

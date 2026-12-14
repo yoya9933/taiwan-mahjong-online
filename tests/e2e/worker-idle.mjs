@@ -74,7 +74,14 @@ try {
   const discard = a.view.legalActions.find(action => action.type === 'discard');
   assert(discard, 'Host has a legal discard');
   console.log('PASS: start after 32 seconds idle, per-seat state isolation');
-  await sleep(12_000);
+  const thinkingStarted = Date.now();
+  guest.send({ t: 'stamp', stampId: 'nice' });
+  const hostStamp = await host.waitFor(message => message.t === 'stamp');
+  const guestStamp = await guest.waitFor(message => message.t === 'stamp');
+  assert.deepEqual(hostStamp, { t: 'stamp', seat: guest.seat, stampId: 'nice' });
+  assert.deepEqual(guestStamp, hostStamp);
+  console.log('PASS: two-way public table stamp, no private fields');
+  await sleep(Math.max(0, 12_000 - (Date.now() - thinkingStarted)));
   host.send({ t: 'action', seq: a.seq, action: discard });
   await host.waitFor(message => message.t === 'state' && message.events.some(
     event => event.type === 'tile_discarded' && event.seat === host.seat && event.tile === discard.tile,
