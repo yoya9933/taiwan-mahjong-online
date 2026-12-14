@@ -17,19 +17,19 @@
 
 <br />
 
-<a href="https://yoya9933.github.io/taiwan-mahjong-online/">
+<a href="https://taiwan-mahjong-online.sean8411.workers.dev/">
   <img src="docs/art-concepts/concept_table_25d.png" alt="雀華 · 台灣十六張麻將 2.5D 牌桌預覽" width="90%" />
 </a>
 
 <br />
 
-### 🌐 線上試玩網址
+### 🌐 線上遊玩網址
 
-[![立即開啟線上試玩](https://img.shields.io/badge/▶_立即線上試玩_(GitHub_Pages)-1F5E63?style=for-the-badge&logo=githubpages&logoColor=white)](https://yoya9933.github.io/taiwan-mahjong-online/)
+[![立即線上遊玩](https://img.shields.io/badge/▶_立即線上遊玩_(Cloudflare_Workers)-F38020?style=for-the-badge&logo=cloudflareworkers&logoColor=white)](https://taiwan-mahjong-online.sean8411.workers.dev/)
 
-👉 **[https://yoya9933.github.io/taiwan-mahjong-online/](https://yoya9933.github.io/taiwan-mahjong-online/)**
+👉 **[https://taiwan-mahjong-online.sean8411.workers.dev/](https://taiwan-mahjong-online.sean8411.workers.dev/)**
 
-<sub>GitHub Pages 版本免安裝即可直接體驗完整單人 AI 對戰、開局動畫、音效與牌譜回放；若需啟用線上 6 碼房號多人連線，請參閱下方「Cloudflare Workers 部署」章節。</sub>
+<sub>部署於 Cloudflare Workers + Durable Objects，免安裝即可直接體驗<strong>單人 AI 對戰</strong>與<strong>線上 6 碼房號多人連線</strong>（支援真人與 AI 混打、開局動畫、立體音效與決定性牌譜回放）。</sub>
 
 </div>
 
