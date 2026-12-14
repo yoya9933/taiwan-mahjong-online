@@ -83,6 +83,90 @@ function computeUkeire(
   return ukeire;
 }
 
+function isValueHonor(kind: TileKind, view: PlayerView): boolean {
+  if (kind >= 31 && kind <= 33) return true; // Dragons (中發白)
+  const seatWindKind = 27 + ((view.viewerSeat - view.dealer + 4) % 4);
+  const prevWindKind = 27 + view.prevailingWind;
+  return kind === seatWindKind || kind === prevWindKind;
+}
+
+/**
+ * Expected Yaku / Tai retention penalty for discarding `kind`
+ * (negative = strongly keep this tile because it supports a high-tai hand).
+ */
+function computeYakuDiscardPenalty(
+  kind: TileKind,
+  handCounts: readonly number[],
+  view: PlayerView,
+): number {
+  let penalty = 0;
+  const myMelds = view.players[view.viewerSeat].melds;
+
+  // 1. Value Honors (中/發/白, Seat Wind, Prevailing Wind)
+  if (isValueHonor(kind, view)) {
+    if (handCounts[kind] >= 2) {
+      penalty -= 38;
+    } else if (view.remainingTiles > 42) {
+      penalty -= 8;
+    }
+  }
+
+  // 2. Flush (混一色 / 清一色) potential
+  const suitTotals = { wan: 0, tong: 0, tiao: 0 };
+  let honorTotal = 0;
+  for (let k = 0; k < REGULAR_KIND_COUNT; k++) {
+    const c = handCounts[k];
+    if (c === 0) continue;
+    if (isHonor(k)) honorTotal += c;
+    else {
+      const s = suitOf(k)!;
+      suitTotals[s] += c;
+    }
+  }
+  for (const m of myMelds) {
+    for (const id of m.tiles) {
+      if (id === null) continue;
+      const k = tileKindOf(id);
+      if (isHonor(k)) honorTotal++;
+      else suitTotals[suitOf(k)!]++;
+    }
+  }
+
+  const dominantSuit = (['wan', 'tong', 'tiao'] as const).reduce((best, cur) =>
+    suitTotals[cur] > suitTotals[best] ? cur : best,
+  );
+  const dominantCount = suitTotals[dominantSuit];
+  const flushScore = dominantCount + honorTotal;
+
+  if (dominantCount >= 9 || flushScore >= 12) {
+    if (isSuit(kind)) {
+      if (suitOf(kind) === dominantSuit) {
+        penalty -= dominantCount >= 11 ? 65 : 36;
+      } else {
+        // Off-suit tile: actively prefer discarding it to pursue flush!
+        penalty += 45;
+      }
+    } else if (dominantCount >= 11 && !isValueHonor(kind, view) && handCounts[kind] === 1) {
+      // Pure flush (清一色) push
+      penalty += 24;
+    }
+  }
+
+  // 3. All-Pungs (碰碰胡) potential when no open chows exist
+  const hasOpenChow = myMelds.some((m) => m.kind === 'chow');
+  if (!hasOpenChow) {
+    let pairOrTripletCount = myMelds.length;
+    for (let k = 0; k < REGULAR_KIND_COUNT; k++) {
+      if (handCounts[k] >= 2) pairOrTripletCount++;
+    }
+    if (pairOrTripletCount >= 4 && handCounts[kind] >= 2) {
+      penalty -= 26;
+    }
+  }
+
+  return penalty;
+}
+
 function discardPriorityScore(
   kind: TileKind,
   shanten: number,
@@ -113,18 +197,7 @@ function discardPriorityScore(
       score += Math.max(0, seen[kind] - 1) * 45;
     }
 
-    // Suit concentration bonus (nudge away from breaking dominant suit when tied)
-    if (isSuit(kind)) {
-      const s = suitOf(kind)!;
-      const start = s === 'wan' ? 0 : s === 'tong' ? 9 : 18;
-      let suitTotal = 0;
-      for (let i = start; i < start + 9; i++) {
-        suitTotal += handCounts[i];
-      }
-      if (suitTotal >= 8) {
-        score -= 20;
-      }
-    }
+    score += computeYakuDiscardPenalty(kind, handCounts, view);
   }
 
   return score;

@@ -22,6 +22,7 @@ import {
   type TileKind,
   type Wind,
 } from '../engine';
+import { bgmEngine } from './audio/bgmEngine';
 import { soundEngine } from './audio/soundEngine';
 import { assignTableCharacters, type CharacterProfile } from './characters';
 import { saveReplay, type ReplayRecord } from './replay/replayStore';
@@ -189,6 +190,7 @@ export function useSinglePlayerGame() {
   const [isDealing, setIsDealing] = useState(false);
   const [dealEpoch, setDealEpoch] = useState(0);
   const [lastReplay, setLastReplay] = useState<ReplayRecord | null>(null);
+  const [bgmEnabled, setBgmEnabled] = useState<boolean>(() => bgmEngine.isEnabled());
   const [sfxEnabled, setSfxEnabled] = useState<boolean>(() => soundEngine.isSfxEnabled());
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(() => soundEngine.isVoiceEnabled());
 
@@ -198,6 +200,14 @@ export function useSinglePlayerGame() {
   const prevTurnPromptKeyRef = useRef<string>('');
 
   roundStateRef.current = roundState;
+
+  const toggleBgm = useCallback(() => {
+    setBgmEnabled((prev) => {
+      const next = !prev;
+      bgmEngine.setEnabled(next);
+      return next;
+    });
+  }, []);
 
   const toggleSfx = useCallback(() => {
     setSfxEnabled((prev) => {
@@ -553,8 +563,10 @@ export function useSinglePlayerGame() {
     lastReplay,
     finishDealing,
     tenpaiHints,
+    bgmEnabled,
     sfxEnabled,
     voiceEnabled,
+    toggleBgm,
     toggleSfx,
     toggleVoice,
     startNewMatch,

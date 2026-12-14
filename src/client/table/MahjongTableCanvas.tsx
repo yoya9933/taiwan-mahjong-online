@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { soundEngine } from '../audio/soundEngine';
+import { getNewDiscard } from './discardMotion';
 import { getHandLayout } from './handLayout';
 import { tileKindOf, type PlayerView, type Seat, type TileId, type TileKind } from '../../engine';
 import type { LastDiscardInfo, WaitHint } from '../useSinglePlayerGame';
@@ -23,6 +24,7 @@ interface MahjongTableCanvasProps {
   selectedTileId: TileId | null;
   highlightKind?: TileKind | null;
   lastDiscard: LastDiscardInfo | null;
+  animateDiscards?: boolean;
   isDealing?: boolean;
   dealEpoch?: number;
   onDealComplete?: () => void;
@@ -106,6 +108,7 @@ export function MahjongTableCanvas({
   selectedTileId,
   highlightKind = null,
   lastDiscard,
+  animateDiscards = false,
   isDealing = false,
   dealEpoch = 0,
   onDealComplete,
@@ -126,6 +129,8 @@ export function MahjongTableCanvas({
   const dealAnimRef = useRef<DealAnimState | null>(null);
   const handDealItemsRef = useRef<HandDealItem[]>([]);
   const handGlideItemsRef = useRef<HandGlideItem[]>([]);
+  const previousRiverViewRef = useRef<{ view: PlayerView; epoch: number } | null>(null);
+  const discardImpactRef = useRef<{ ring: Graphics; elapsed: number } | null>(null);
   const prevHandPosRef = useRef<Map<TileId, { x: number; y: number }>>(new Map());
   const prevHandEpochRef = useRef<number>(-1);
   const oppDealItemsRef = useRef<OppDealItem[]>([]);
@@ -136,6 +141,7 @@ export function MahjongTableCanvas({
     selectedTileId,
     highlightKind,
     lastDiscard,
+    animateDiscards,
     isDealing,
     dealEpoch,
     onDealComplete,
@@ -150,6 +156,7 @@ export function MahjongTableCanvas({
     selectedTileId,
     highlightKind,
     lastDiscard,
+    animateDiscards,
     isDealing,
     dealEpoch,
     onDealComplete,
@@ -290,6 +297,7 @@ export function MahjongTableCanvas({
     // 2. Rebuild dynamic board
     runeRingRef.current = null;
     beaconRef.current = null;
+    discardImpactRef.current = null;
     handDealItemsRef.current = [];
     handGlideItemsRef.current = [];
     oppDealItemsRef.current = [];
@@ -301,6 +309,7 @@ export function MahjongTableCanvas({
       selectedTileId: curSelected,
       highlightKind: curHighlightKind,
       lastDiscard: curLastDiscard,
+      animateDiscards: curAnimateDiscards,
       isDealing: curIsDealing,
       dealEpoch: curDealEpoch,
       tenpaiHints: curHints,
@@ -486,6 +495,35 @@ export function MahjongTableCanvas({
     const uDepth = Math.max(3, Math.round(4 * scale));
 
     let latestTileGlobalPos: { x: number; y: number } | null = null;
+    const previousRiver = previousRiverViewRef.current;
+    const newlyDiscarded = curAnimateDiscards && !curIsDealing &&
+      previousRiver?.epoch === curDealEpoch &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      ? getNewDiscard(previousRiver.view, curView) : null;
+    previousRiverViewRef.current = { view: curView, epoch: curDealEpoch };
+
+    function animateDiscard(container: Container, seat: Seat, tile: TileId, x: number, y: number, boxW: number) {
+      if (!newlyDiscarded || newlyDiscarded.seat !== seat || newlyDiscarded.tile !== tile) return;
+      // The local tile starts at its actual former hand position. Other seats
+      // use only public seat anchors, not any concealed tile position.
+      const relative = (seat - mySeat + 4) % 4;
+      const source = relative === 0 ? prevHandPosRef.current.get(tile)
+        : relative === 1 ? project(0.86, 0)
+        : relative === 2 ? project(0, -0.86)
+        : project(-0.86, 0);
+      if (!source) return;
+      container.position.set(source.x, source.y);
+      handGlideItemsRef.current.push({
+        container, fromX: source.x, fromY: source.y, toX: x, toY: y,
+        fromAlpha: 1, elapsed: 0, duration: 0.26, arcHeight: Math.min(38, H * 0.07),
+      });
+      const ring = new Graphics();
+      ring.circle(0, 0, 10).stroke({ width: 1.5, color: 0xfde047 });
+      ring.position.set(x + boxW / 2, y + 8);
+      ring.alpha = 0;
+      discardImpactRef.current = { ring, elapsed: 0 };
+      boardLayer!.addChild(ring);
+    }
 
     // Relative Seat 0 (Bottom)
     {
@@ -510,6 +548,7 @@ export function MahjongTableCanvas({
         const ty = originY + row * stepY;
         container.position.set(tx, ty);
         river.addChild(container);
+        animateDiscard(container, absSeat, tileId, tx, ty, boxW);
         if (isLatest) {
           latestTileGlobalPos = { x: tx + boxW / 2, y: ty - 8 };
         }
@@ -552,6 +591,7 @@ export function MahjongTableCanvas({
         const ty = baseRowY - item.row * stepY;
         container.position.set(tx, ty);
         river.addChild(container);
+        animateDiscard(container, absSeat, item.tileId, tx, ty, boxW);
         if (isLatest) {
           latestTileGlobalPos = { x: tx + boxW / 2, y: ty - 8 };
         }
@@ -592,6 +632,7 @@ export function MahjongTableCanvas({
         const ty = bottomOriginY - item.r * stepY;
         container.position.set(tx, ty);
         river.addChild(container);
+        animateDiscard(container, absSeat, item.tileId, tx, ty, boxW);
         if (isLatest) {
           latestTileGlobalPos = { x: tx + boxW / 2, y: ty - 8 };
         }
@@ -626,6 +667,7 @@ export function MahjongTableCanvas({
         const ty = topOriginY + r * stepY;
         container.position.set(tx, ty);
         river.addChild(container);
+        animateDiscard(container, absSeat, tileId, tx, ty, boxW);
         if (isLatest) {
           latestTileGlobalPos = { x: tx + boxW / 2, y: ty - 8 };
         }
@@ -1095,6 +1137,15 @@ export function MahjongTableCanvas({
           applyDealFrame(dealAnimRef.current);
         }
 
+        if (discardImpactRef.current) {
+          const impact = discardImpactRef.current;
+          impact.elapsed += Math.min(0.05, ticker.deltaMS / 1000);
+          const p = Math.max(0, Math.min(1, (impact.elapsed - 0.26) / 0.2));
+          impact.ring.alpha = impact.elapsed >= 0.26 ? (1 - p) * 0.8 : 0;
+          impact.ring.scale.set(0.65 + p * 1.7);
+          if (p >= 1) discardImpactRef.current = null;
+        }
+
         if (handGlideItemsRef.current.length > 0) {
           const dtSec = Math.min(0.05, ticker.deltaMS / 1000);
           let anyActive = false;
@@ -1129,6 +1180,8 @@ export function MahjongTableCanvas({
       runeRingRef.current = null;
       beaconRef.current = null;
       dealAnimRef.current = null;
+      previousRiverViewRef.current = null;
+      discardImpactRef.current = null;
       handDealItemsRef.current = [];
       oppDealItemsRef.current = [];
       flowerTraysRef.current = [];
@@ -1146,7 +1199,7 @@ export function MahjongTableCanvas({
 
   useEffect(() => {
     renderBoard();
-  }, [view, selectedTileId, highlightKind, lastDiscard, isDealing, dealEpoch, tenpaiHints]);
+  }, [view, selectedTileId, highlightKind, lastDiscard, animateDiscards, isDealing, dealEpoch, tenpaiHints]);
 
   return <div ref={hostRef} className="table-canvas-host" />;
 }

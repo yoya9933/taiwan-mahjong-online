@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { tileKindOf, type MeldKind, type PlayerView, type Seat } from '../../engine';
 import type { CharacterProfile } from '../characters';
 import { TileBadge } from './TileBadge';
@@ -11,11 +12,14 @@ interface SeatHudProps {
   seatNames?: [string, string, string, string];
   roomCode?: string | null;
   roundNumber: number;
+  bgmEnabled: boolean;
   sfxEnabled: boolean;
   voiceEnabled: boolean;
+  onToggleBgm: () => void;
   onToggleSfx: () => void;
   onToggleVoice: () => void;
   onLeave: () => void;
+  autoPlayMenu?: ReactNode;
   stamps?: Partial<Record<Seat, StampId>>;
   onSendStamp?: (stampId: StampId) => void;
 }
@@ -49,10 +53,13 @@ export function SeatHud({
   seatNames,
   roomCode,
   roundNumber,
+  bgmEnabled,
   sfxEnabled,
   voiceEnabled,
+  onToggleBgm,
   onToggleSfx,
   onToggleVoice,
+  autoPlayMenu,
   stamps,
   onSendStamp,
   onLeave,
@@ -88,9 +95,17 @@ export function SeatHud({
         <div className="top-bar-controls">
           <button
             type="button"
+            className={`btn-audio ${bgmEnabled ? '' : 'is-muted'}`}
+            onClick={onToggleBgm}
+            title={bgmEnabled ? '關閉背景音樂 (B)' : '開啟背景音樂 (B)'}
+          >
+            {bgmEnabled ? '🎵 音樂' : '🎵 關'}
+          </button>
+          <button
+            type="button"
             className={`btn-audio ${sfxEnabled ? '' : 'is-muted'}`}
             onClick={onToggleSfx}
-            title={sfxEnabled ? '關閉音效' : '開啟音效'}
+            title={sfxEnabled ? '關閉音效 (M)' : '開啟音效 (M)'}
           >
             {sfxEnabled ? '🔊 音效' : '🔇 靜音'}
           </button>
@@ -102,6 +117,7 @@ export function SeatHud({
           >
             {voiceEnabled ? '🗣️ 語音' : '🗣️ 關'}
           </button>
+          {autoPlayMenu}
           {onSendStamp && <StampMenu onSend={onSendStamp} />}
           <button type="button" className="btn-exit" onClick={onLeave}>
             大廳
@@ -159,7 +175,6 @@ export function SeatHud({
                 <span><span className="stamp-sr-only">{displayName}：</span>{STAMPS[stamp]}</span>
               </div>
             )}
-
             {showHudMeldDock && (
               <div className="seat-melds-dock" aria-label={`${displayName} 副露與花牌`}>
                 {p.melds.map((meld, mi) => {
