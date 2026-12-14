@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { tileKindOf, type TileId } from '../engine';
 import { bgmEngine } from './audio/bgmEngine';
 import { ActionBar } from './components/ActionBar';
+import { AutoPlayDock } from './components/AutoPlayDock';
 import { CalloutBanner } from './components/CalloutBanner';
 import { LobbyScreen } from './components/LobbyScreen';
 import { ReplayListModal } from './components/ReplayListModal';
@@ -24,6 +25,9 @@ export function App() {
   const [showReplayList, setShowReplayList] = useState(false);
   const [activeReplay, setActiveReplay] = useState<ReplayRecord | null>(null);
   const [finishedWinAnimKey, setFinishedWinAnimKey] = useState<string | null>(null);
+  const [autoTsumogiri, setAutoTsumogiri] = useState(false);
+  const [autoWin, setAutoWin] = useState(false);
+  const [autoPass, setAutoPass] = useState(false);
 
   const isOnlinePlaying = Boolean(online.room && online.room.phase !== 'waiting' && online.playerView);
   const isSinglePlaying = !isOnlinePlaying && single.inGame && Boolean(single.playerView);
@@ -32,10 +36,69 @@ export function App() {
   const activeView = isOnlinePlaying ? online.playerView : single.playerView;
   const activeSelectedTileId = isOnlinePlaying ? online.selectedTileId : single.selectedTileId;
   const activeIsDealing = isOnlinePlaying ? online.isDealing : single.isDealing;
+  const activeDealEpoch = isOnlinePlaying ? online.dealEpoch : single.dealEpoch;
   const activeDispatch = isOnlinePlaying ? online.dispatchAction : single.dispatchAction;
   const setActiveSelectedTileId = isOnlinePlaying
     ? online.setSelectedTileId
     : single.setSelectedTileId;
+
+  // Reset autoTsumogiri at the start of every new round so opening hands are never auto-discarded
+  useEffect(() => {
+    setAutoTsumogiri(false);
+  }, [activeDealEpoch, isInActiveTable]);
+
+  // Execute auto-win, auto-pass, and auto-tsumogiri safely
+  useEffect(() => {
+    if (!isInActiveTable || !activeView || activeIsDealing || activeView.phase === 'round_over') {
+      return;
+    }
+
+    const legal = activeView.legalActions;
+    if (legal.length === 0) return;
+
+    // 1. Auto-Win (highest priority: win_self or win_discard)
+    const winAction = legal.find((a) => a.type === 'win_self' || a.type === 'win_discard');
+    if (winAction) {
+      if (autoWin) {
+        const timer = window.setTimeout(() => activeDispatch(winAction), 150);
+        return () => window.clearTimeout(timer);
+      }
+      // Never auto-pass or auto-tsumogiri when a winning action is available!
+      return;
+    }
+
+    // 2. Auto-Pass (only skips non-winning claim windows)
+    if (activeView.phase === 'claim_window' && autoPass) {
+      const passAct = legal.find((a) => a.type === 'pass');
+      if (passAct) {
+        const timer = window.setTimeout(() => activeDispatch(passAct), 160);
+        return () => window.clearTimeout(timer);
+      }
+    }
+
+    // 3. Auto-Tsumogiri (discards newly drawn tile automatically on self_action)
+    if (
+      activeView.phase === 'self_action' &&
+      activeView.turn === activeView.viewerSeat &&
+      autoTsumogiri &&
+      activeView.lastDrawnTile !== null &&
+      activeView.hand.includes(activeView.lastDrawnTile)
+    ) {
+      const drawn = activeView.lastDrawnTile;
+      const timer = window.setTimeout(() => {
+        activeDispatch({ type: 'discard', seat: activeView.viewerSeat, tile: drawn });
+      }, 250);
+      return () => window.clearTimeout(timer);
+    }
+  }, [
+    isInActiveTable,
+    activeView,
+    activeIsDealing,
+    autoWin,
+    autoPass,
+    autoTsumogiri,
+    activeDispatch,
+  ]);
 
   // Auto-start gentle Japanese BGM while at the table (when enabled), fade out in lobby
   useEffect(() => {
@@ -175,7 +238,6 @@ export function App() {
   const activeRoomCode = isOnlinePlaying ? online.room!.roomCode : undefined;
   const activeTurnDeadline = isOnlinePlaying ? online.room!.turnDeadline : null;
   const activeLastDiscard = isOnlinePlaying ? online.lastDiscard : single.lastDiscard;
-  const activeDealEpoch = isOnlinePlaying ? online.dealEpoch : single.dealEpoch;
   const activeFinishDealing = isOnlinePlaying ? online.finishDealing : single.finishDealing;
   const activeTenpaiHints = isOnlinePlaying ? online.tenpaiHints : single.tenpaiHints;
   const activeCallout = isOnlinePlaying ? online.activeCallout : single.activeCallout;
@@ -247,6 +309,17 @@ export function App() {
 
       {!activeIsDealing && (
         <TenpaiHintBar selectedTileId={focusTileId} tenpaiHints={activeTenpaiHints} />
+      )}
+
+      {!activeIsDealing && view.phase !== 'round_over' && (
+        <AutoPlayDock
+          autoTsumogiri={autoTsumogiri}
+          autoWin={autoWin}
+          autoPass={autoPass}
+          onToggleTsumogiri={() => setAutoTsumogiri((v) => !v)}
+          onToggleWin={() => setAutoWin((v) => !v)}
+          onTogglePass={() => setAutoPass((v) => !v)}
+        />
       )}
 
       {!activeIsDealing && <ActionBar view={view} onAction={activeDispatch} />}

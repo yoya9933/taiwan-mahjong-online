@@ -2565,3 +2565,99 @@ body,
     font-size: 1.5rem;
   }
 }
+
+
+/* =========================================================
+   Auto-Play Helper Controls Dock (不鳴牌 / 自動摸切 / 自動胡牌)
+   ========================================================= */
+.autoplay-dock {
+  position: absolute;
+  left: 18px;
+  bottom: 108px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 15;
+}
+
+.autoplay-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(10, 24, 36, 0.82);
+  backdrop-filter: blur(8px);
+  color: rgba(226, 232, 240, 0.84);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  transition: all 0.15s ease;
+}
+
+.autoplay-pill:hover {
+  border-color: var(--gold);
+  color: #fff;
+}
+
+.autoplay-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.5);
+  transition: all 0.15s ease;
+}
+
+.autoplay-pill.is-on {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.9), rgba(8, 51, 68, 0.94));
+  border-color: var(--cyan);
+  color: #ecfeff;
+  box-shadow: 0 0 14px rgba(91, 224, 229, 0.45);
+}
+
+.autoplay-pill.is-on .autoplay-dot {
+  background: #5be0e5;
+  box-shadow: 0 0 8px #5be0e5;
+}
+
+.autoplay-pill.is-win-pill.is-on {
+  background: linear-gradient(135deg, rgba(180, 83, 9, 0.92), rgba(127, 29, 29, 0.94));
+  border-color: var(--gold-bright);
+  color: #fffbeb;
+  box-shadow: 0 0 16px rgba(253, 224, 71, 0.5);
+}
+
+.autoplay-pill.is-win-pill.is-on .autoplay-dot {
+  background: #fde047;
+  box-shadow: 0 0 8px #fde047;
+}
+
+@media (max-width: 680px) and (orientation: portrait) {
+  .autoplay-dock {
+    left: 8px;
+    bottom: 188px;
+    flex-direction: row;
+    gap: 5px;
+  }
+
+  .autoplay-pill {
+    padding: 5px 9px;
+    font-size: 0.72rem;
+    gap: 5px;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .autoplay-dock {
+    left: 10px;
+    bottom: 112px;
+    gap: 4px;
+  }
+
+  .autoplay-pill {
+    padding: 4px 9px;
+    font-size: 0.7rem;
+  }
+}

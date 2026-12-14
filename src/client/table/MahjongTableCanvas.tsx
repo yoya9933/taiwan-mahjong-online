@@ -63,6 +63,20 @@ interface HandGlideItem {
   arcHeight: number;
 }
 
+interface DiscardFlightAnim {
+  container: Container;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  elapsed: number;
+  duration: number;
+  ripple: Graphics;
+  rippleDuration: number;
+  rippleElapsed: number;
+  landed: boolean;
+}
+
 interface OppDealItem {
   container: Container;
   baseY: number;
@@ -125,6 +139,8 @@ export function MahjongTableCanvas({
   const dealAnimRef = useRef<DealAnimState | null>(null);
   const handDealItemsRef = useRef<HandDealItem[]>([]);
   const handGlideItemsRef = useRef<HandGlideItem[]>([]);
+  const discardFlightRef = useRef<DiscardFlightAnim | null>(null);
+  const lastAnimatedDiscardKeyRef = useRef<string | null>(null);
   const prevHandPosRef = useRef<Map<TileId, { x: number; y: number }>>(new Map());
   const prevHandEpochRef = useRef<number>(-1);
   const oppDealItemsRef = useRef<OppDealItem[]>([]);
@@ -290,6 +306,7 @@ export function MahjongTableCanvas({
     beaconRef.current = null;
     handDealItemsRef.current = [];
     handGlideItemsRef.current = [];
+    discardFlightRef.current = null;
     oppDealItemsRef.current = [];
     flowerTraysRef.current = [];
     boardLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
@@ -485,6 +502,69 @@ export function MahjongTableCanvas({
 
     let latestTileGlobalPos: { x: number; y: number } | null = null;
 
+    const attachDiscardFlight = (
+      tileContainer: Container,
+      relSeat: Seat,
+      absSeat: Seat,
+      tileId: TileId,
+      discardCount: number,
+      toX: number,
+      toY: number,
+      boxW: number,
+      boxH: number,
+    ) => {
+      if (curIsDealing) return;
+      const key = `${curDealEpoch}:${absSeat}:${discardCount}:${tileId}`;
+      if (lastAnimatedDiscardKeyRef.current === key) return;
+      lastAnimatedDiscardKeyRef.current = key;
+
+      let fromX = toX;
+      let fromY = toY;
+      if (relSeat === 0) {
+        const prev = prevHandPosRef.current.get(tileId);
+        if (prev) {
+          fromX = prev.x;
+          fromY = prev.y;
+        } else {
+          fromX = W * 0.5 - boxW / 2;
+          fromY = H - 78;
+        }
+      } else if (relSeat === 2) {
+        const p = project(0, -0.84);
+        fromX = p.x - boxW / 2;
+        fromY = p.y - boxH / 2;
+      } else if (relSeat === 1) {
+        const p = project(0.84, 0);
+        fromX = p.x - boxW / 2;
+        fromY = p.y - boxH / 2;
+      } else {
+        const p = project(-0.84, 0);
+        fromX = p.x - boxW / 2;
+        fromY = p.y - boxH / 2;
+      }
+
+      const ripple = new Graphics();
+      ripple.position.set(toX + boxW / 2, toY + boxH / 2);
+      ripple.visible = false;
+      boardLayer.addChild(ripple);
+
+      tileContainer.position.set(fromX, fromY);
+      tileContainer.scale.set(1.16);
+      discardFlightRef.current = {
+        container: tileContainer,
+        fromX,
+        fromY,
+        toX,
+        toY,
+        elapsed: 0,
+        duration: 0.2,
+        ripple,
+        rippleDuration: 0.28,
+        rippleElapsed: 0,
+        landed: false,
+      };
+    };
+
     // Relative Seat 0 (Bottom)
     {
       const absSeat = toAbsSeat(0);
@@ -500,7 +580,7 @@ export function MahjongTableCanvas({
         const col = idx % cols;
         const row = Math.floor(idx / cols);
         const isLatest = activeTargetSeat === absSeat && idx === discards.length - 1;
-        const { container, boxW } = createOrientedFlatTile(tileId, uTileW, uTileH, uDepth, 0, {
+        const { container, boxW, boxH } = createOrientedFlatTile(tileId, uTileW, uTileH, uDepth, 0, {
           highlighted: isLatest,
           sameKindGlow: matchesKind(tileId),
         });
@@ -510,6 +590,7 @@ export function MahjongTableCanvas({
         river.addChild(container);
         if (isLatest) {
           latestTileGlobalPos = { x: tx + boxW / 2, y: ty - 8 };
+          attachDiscardFlight(container, 0, absSeat, tileId, discards.length, tx, ty, boxW, boxH);
         }
       });
       boardLayer.addChild(river);
@@ -538,7 +619,7 @@ export function MahjongTableCanvas({
       const river = new Container();
       for (const item of items) {
         const isLatest = activeTargetSeat === absSeat && item.idx === discards.length - 1;
-        const { container, boxW } = createOrientedFlatTile(
+        const { container, boxW, boxH } = createOrientedFlatTile(
           item.tileId,
           tW,
           tH,
@@ -552,6 +633,17 @@ export function MahjongTableCanvas({
         river.addChild(container);
         if (isLatest) {
           latestTileGlobalPos = { x: tx + boxW / 2, y: ty - 8 };
+          attachDiscardFlight(
+            container,
+            2,
+            absSeat,
+            item.tileId,
+            discards.length,
+            tx,
+            ty,
+            boxW,
+            boxH,
+          );
         }
       }
       boardLayer.addChild(river);
@@ -592,6 +684,17 @@ export function MahjongTableCanvas({
         river.addChild(container);
         if (isLatest) {
           latestTileGlobalPos = { x: tx + boxW / 2, y: ty - 8 };
+          attachDiscardFlight(
+            container,
+            1,
+            absSeat,
+            item.tileId,
+            discards.length,
+            tx,
+            ty,
+            boxW,
+            boxH,
+          );
         }
       }
       boardLayer.addChild(river);
@@ -626,6 +729,7 @@ export function MahjongTableCanvas({
         river.addChild(container);
         if (isLatest) {
           latestTileGlobalPos = { x: tx + boxW / 2, y: ty - 8 };
+          attachDiscardFlight(container, 3, absSeat, tileId, discards.length, tx, ty, boxW, boxH);
         }
       });
       boardLayer.addChild(river);
@@ -1186,6 +1290,36 @@ export function MahjongTableCanvas({
           }
           if (!anyActive) {
             handGlideItemsRef.current = [];
+          }
+        }
+
+        if (discardFlightRef.current) {
+          const dtSec = Math.min(0.05, ticker.deltaMS / 1000);
+          const f = discardFlightRef.current;
+          if (!f.landed) {
+            f.elapsed = Math.min(f.duration, f.elapsed + dtSec);
+            const p = f.elapsed / f.duration;
+            const ease = 1 - Math.pow(1 - p, 3);
+            const arc = 22 * Math.sin(p * Math.PI);
+            f.container.x = f.fromX + (f.toX - f.fromX) * ease;
+            f.container.y = f.fromY + (f.toY - f.fromY) * ease - arc;
+            f.container.scale.set(1.16 - 0.16 * ease);
+            if (f.elapsed >= f.duration) {
+              f.landed = true;
+              f.container.scale.set(1);
+              f.ripple.visible = true;
+            }
+          } else {
+            f.rippleElapsed = Math.min(f.rippleDuration, f.rippleElapsed + dtSec);
+            const rp = f.rippleElapsed / f.rippleDuration;
+            f.ripple.clear();
+            f.ripple
+              .circle(0, 0, 8 + rp * 26)
+              .stroke({ width: 2.4 * (1 - rp), color: 0xfde047, alpha: 0.85 * (1 - rp) });
+            if (f.rippleElapsed >= f.rippleDuration) {
+              f.ripple.visible = false;
+              discardFlightRef.current = null;
+            }
           }
         }
       });
