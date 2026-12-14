@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createRound, getLegalActions, type GameEvent } from '../../src/engine';
 import type { S2CMessage } from '../../src/shared/protocol';
 import { RoomController, type RoomHostAdapter } from '../../worker/roomController';
 
@@ -25,7 +26,7 @@ function createHarness(roomCode = 'AB12CD'): TestHarness {
         arr = [];
         messages.set(clientId, arr);
       }
-      arr.push(msg);
+      arr.push(JSON.parse(JSON.stringify(msg)) as S2CMessage);
     },
     scheduleAlarm(atTimestampMs) {
       nextAlarmMs = atTimestampMs;
@@ -35,6 +36,9 @@ function createHarness(roomCode = 'AB12CD'): TestHarness {
     },
     randomToken() {
       return `tok-${tokenSeq++}`;
+    },
+    randomSeed() {
+      return `private-test-seed-${tokenSeq++}`;
     },
   };
 
@@ -225,5 +229,76 @@ describe('RoomController (M4 Online Multiplayer)', () => {
     h.controller.handleMessage('c1', { t: 'next_round' });
     expect(h.controller.getSnapshot().phase).toBe('playing');
     expect(h.controller.getSnapshot().roundNumber).toBe(2);
+  });
+});
+
+describe('room security regression tests', () => {
+  const join = { t: 'join', name: 'Player', characterId: 'lin-qinghe' } as const;
+
+  it('does not allocate two seats to one socket and hands over the waiting-room host', () => {
+    const h = createHarness();
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('b', join);
+    expect(h.controller.getSnapshot().seats.filter(s => s.kind === 'human')).toHaveLength(2);
+    expect(h.getErrors('a').at(-1)?.code).toBe('ALREADY_JOINED');
+    h.controller.handleDisconnect('a');
+    expect(h.controller.getSnapshot().seats[0].kind).toBe('empty');
+    expect(h.controller.getSnapshot().hostSeat).toBe(1);
+    expect(h.controller.getSnapshot().seats[1].ready).toBe(true);
+    h.controller.handleMessage('b', { t: 'start_match' });
+    expect(h.controller.getSnapshot().phase).toBe('playing');
+  });
+
+  it('does not allow a joined connection to take over a second seat by token', () => {
+    const h = createHarness();
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('b', join);
+    h.controller.handleMessage('a', { ...join, token: h.getLastWelcome('b')!.token });
+    expect(h.getErrors('a').at(-1)?.code).toBe('ALREADY_JOINED');
+    expect(h.controller.getSnapshot().seats[1].connected).toBe(true);
+  });
+
+  it('keeps live socket ownership when restoring persisted room state', () => {
+    const h = createHarness();
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('b', join);
+    const restored = new RoomController('AB12CD', {
+      send() {}, scheduleAlarm() {}, now: h.getNow,
+      randomToken: () => 'new-token', randomSeed: () => 'new-seed',
+    }, structuredClone(h.controller.exportState()), new Set(['a', 'b']));
+    restored.handleMessage('b', { t: 'ready', ready: true });
+    expect(restored.getSnapshot().seats[1].ready).toBe(true);
+    restored.handleMessage('a', { t: 'start_match' });
+    expect(restored.getSnapshot().phase).toBe('playing');
+  });
+
+  it('publishes no private seed during play and redacts concealed-kong events in serialized packets', () => {
+    const h = createHarness();
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('b', join);
+    h.controller.handleMessage('b', { t: 'ready', ready: true });
+    h.controller.handleMessage('a', { t: 'start_match' });
+    const data = h.controller.exportState();
+    expect(data.roundState!.rngSeed).toMatch(/^private-test-seed-/);
+    expect(JSON.stringify(h.getLastState('b'))).not.toContain(data.roundState!.rngSeed);
+    expect(h.getLastState('b')!.replay).toBeNull();
+
+    // Find a real, legal concealed kong on a deterministically generated opening hand.
+    let fixture = createRound({ seed: 'kong-0', dealer: 0 }).state;
+    for (let i = 1; i < 5000 && !getLegalActions(fixture, 0).some(a => a.type === 'kong_concealed'); i++) {
+      fixture = createRound({ seed: 'kong-' + i, dealer: 0 }).state;
+    }
+    const action = getLegalActions(fixture, 0).find(a => a.type === 'kong_concealed');
+    if (!action || action.type !== 'kong_concealed') throw new Error('No kong fixture found');
+    data.roundState = fixture;
+    h.controller.handleMessage('a', { t: 'action', seq: data.seq, action });
+    const kongEvent = (client: string) => h.getLastState(client)!.events.find(
+      (event): event is Extract<GameEvent, { type: 'meld_declared' }> =>
+        event.type === 'meld_declared' && event.kind === 'kong_concealed',
+    );
+    expect(kongEvent('a')?.tiles).toEqual(action.tiles);
+    expect(kongEvent('b')?.tiles).toEqual([]);
+    expect(h.getLastState('b')!.view.players[0].melds[0].tiles).toEqual([null, null, null, null]);
   });
 });
