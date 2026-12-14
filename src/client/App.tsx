@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
-import { tileKindOf, type TileId } from '../engine';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { tileKindOf, type PlayerAction, type PlayerView, type TileId } from '../engine';
+import { DEFAULT_AUTO_PLAY, getAutoAction } from './autoPlay';
+import { AutoPlayMenu } from './components/AutoPlayMenu';
 import { bgmEngine } from './audio/bgmEngine';
 import { ActionBar } from './components/ActionBar';
 import { CalloutBanner } from './components/CalloutBanner';
@@ -24,6 +26,8 @@ export function App() {
   const [showReplayList, setShowReplayList] = useState(false);
   const [activeReplay, setActiveReplay] = useState<ReplayRecord | null>(null);
   const [finishedWinAnimKey, setFinishedWinAnimKey] = useState<string | null>(null);
+  const [autoPlay, setAutoPlay] = useState(DEFAULT_AUTO_PLAY);
+  const submittedViewRef = useRef<PlayerView | null>(null);
 
   const isOnlinePlaying = Boolean(online.room && online.room.phase !== 'waiting' && online.playerView);
   const isSinglePlaying = !isOnlinePlaying && single.inGame && Boolean(single.playerView);
@@ -32,10 +36,35 @@ export function App() {
   const activeView = isOnlinePlaying ? online.playerView : single.playerView;
   const activeSelectedTileId = isOnlinePlaying ? online.selectedTileId : single.selectedTileId;
   const activeIsDealing = isOnlinePlaying ? online.isDealing : single.isDealing;
-  const activeDispatch = isOnlinePlaying ? online.dispatchAction : single.dispatchAction;
+  const dispatch = isOnlinePlaying ? online.dispatchAction : single.dispatchAction;
+  const activeDispatch = useCallback((action: PlayerAction) => {
+    submittedViewRef.current = activeView;
+    dispatch(action);
+  }, [activeView, dispatch]);
   const setActiveSelectedTileId = isOnlinePlaying
     ? online.setSelectedTileId
     : single.setSelectedTileId;
+
+  // Explicitly opt in per table; never carry automation into a replay or new match.
+  useEffect(() => {
+    if (!isInActiveTable) {
+      setAutoPlay(DEFAULT_AUTO_PLAY);
+      submittedViewRef.current = null;
+    }
+  }, [isInActiveTable]);
+
+  useEffect(() => {
+    if (!isInActiveTable || !activeView || activeIsDealing || activeSelectedTileId !== null ||
+        (isOnlinePlaying && online.status !== 'connected')) return;
+    const action = getAutoAction(activeView, autoPlay);
+    if (!action || submittedViewRef.current === activeView) return;
+    // A short delay lets the tile/claim appear and permits a manual override.
+    const timer = window.setTimeout(() => {
+      if (submittedViewRef.current !== activeView) activeDispatch(action);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [isInActiveTable, activeView, activeIsDealing, activeSelectedTileId, autoPlay,
+      isOnlinePlaying, online.status, activeDispatch]);
 
   // Auto-start gentle Japanese BGM while at the table (when enabled), fade out in lobby
   useEffect(() => {
@@ -55,7 +84,7 @@ export function App() {
 
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (target?.closest('input, textarea, button, summary, select, a, [contenteditable="true"]')) return;
 
       if (e.key === 'm' || e.key === 'M') {
         single.toggleSfx();
@@ -197,6 +226,7 @@ export function App() {
     <div className="table-viewport">
       <MahjongTableCanvas
         view={view}
+        animateDiscards
         selectedTileId={activeSelectedTileId}
         highlightKind={highlightKind}
         lastDiscard={activeLastDiscard}
@@ -236,6 +266,7 @@ export function App() {
         onToggleBgm={single.toggleBgm}
         onToggleSfx={single.toggleSfx}
         onToggleVoice={single.toggleVoice}
+        autoPlayMenu={<AutoPlayMenu options={autoPlay} onChange={setAutoPlay} />}
         onLeave={activeLeave}
       />
 
