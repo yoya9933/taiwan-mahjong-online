@@ -18,7 +18,7 @@
 <br />
 
 <a href="https://taiwan-mahjong-online.sean8411.workers.dev/">
-  <img src="docs/art-concepts/concept_table_25d.png" alt="雀華 · 台灣十六張麻將 2.5D 牌桌預覽" width="90%" />
+  <img src="docs/art-concepts/concept_table_25d.png" alt="雀華 · 2.5D 牌桌美術概念圖（非實機截圖）" width="90%" />
 </a>
 
 <br />
@@ -37,7 +37,7 @@
 
 ## ✨ 核心特色
 
-- **🀄 台灣 16 張正統規則引擎**：純 TypeScript 零依賴核心引擎（前後端共用），完整實作 **144 張含花牌（春夏秋冬、梅蘭竹菊）**、自動補花、**連 N 拉 N** 莊家計台、**嚦咕嚦咕 8 台**、搶槓、槓上開花、海底撈月與資訊隔離視角（防透視作弊）。
+- **🀄 台灣 16 張正統規則引擎**：純 TypeScript 零依賴核心引擎（前後端共用），完整實作 **144 張含花牌（春夏秋冬、梅蘭竹菊）**、自動補花、**連 N 拉 N** 莊家計台、**嚦咕嚦咕 8 台**、搶槓、槓上開花、海底撈月與資訊隔離視角（區分公開與座位私有資訊）。
 - **🧠 三段式向聽＋進張 AI**：內建啟發式麻將 AI，結合 **向聽數（Shanten）計算**、**有效進張評估（Waits / Ukeire）** 與場況捨牌策略，並於玩家回合提供即時聽牌提示列（Tenpai Hint Bar）。
 - **🎨 2.5D 日系動漫牌桌＋開局發牌理牌動畫＋立體音效**：以 **PixiJS v8** 繪製深邃透視牌桌、立體牌面光影、開局發牌與理牌過場、吃碰槓胡角色特寫演出、同種牌高亮提示，搭配 Web Audio 合成牌桌立體音效與鍵盤快捷操作（`←/→` 選牌、`Enter/Space` 出牌或過、`Esc` 取消、`M` 靜音）。
 - **☁️ Cloudflare Durable Objects 線上 6 碼房號對戰**：透過 `LobbyDO` 與 `RoomDO` 建構單執行緒權威牌桌狀態機，提供 6 碼房號開房／加入、WebSocket 低延遲同步、斷線狀態回復，並支援真人與 AI 混打。
@@ -61,16 +61,16 @@
   <tbody>
     <tr>
       <td align="center">
-        <img src="public/assets/characters/char_01_lin_qinghe.png" alt="林清禾 - 茶室策士" width="160" />
+        <img src="public/assets/characters/char_01_lin_qinghe.webp" alt="林清禾 - 茶室策士" width="160" />
       </td>
       <td align="center">
-        <img src="public/assets/characters/char_02_chen_yuxuan.png" alt="陳宇軒 - 都會棋手" width="160" />
+        <img src="public/assets/characters/char_02_chen_yuxuan.webp" alt="陳宇軒 - 都會棋手" width="160" />
       </td>
       <td align="center">
-        <img src="public/assets/characters/char_03_su_yuqing.png" alt="蘇語晴 - 櫻華雀姬" width="160" />
+        <img src="public/assets/characters/char_03_su_yuqing.webp" alt="蘇語晴 - 櫻華雀姬" width="160" />
       </td>
       <td align="center">
-        <img src="public/assets/characters/char_04_zhou_mingyuan.png" alt="周明遠 - 翠林宗師" width="160" />
+        <img src="public/assets/characters/char_04_zhou_mingyuan.webp" alt="周明遠 - 翠林宗師" width="160" />
       </td>
     </tr>
     <tr>
@@ -135,7 +135,7 @@ taiwan-mahjong-online/
 
 ### 環境需求
 
-- **Node.js** 20+
+- **Node.js** 22.19+
 - **npm** 10+
 
 ### 安裝與啟動
@@ -163,7 +163,7 @@ npm run dev:cloudflare
 
 ```bash
 npm run typecheck    # TypeScript 嚴格型別檢查（tsc --noEmit）
-npm test             # 執行全套 Vitest 單元測試與隨機對局模擬
+npm test             # 執行全套 Vitest 單元測試與隨機對局模擬（每步檢查牌張守恆）
 npm run test:watch   # 開發期間持續監聽測試
 npm run build        # 型別檢查並建置前端至 dist/client
 ```
@@ -188,4 +188,18 @@ npm run deploy:cloudflare
 
 ### 2. GitHub Pages（純前端單人 AI 試玩版）
 
-專案內建 `.github/workflows/deploy-pages.yml`，每次推送至 `main` 分支時會自動以 `npx vite build --base=/taiwan-mahjong-online/` 建置並部署至 GitHub Pages，提供免後端即可遊玩的線上試玩體驗。
+專案內建 `.github/workflows/deploy-pages.yml`，每次推送至 `main` 分支時會先執行 TypeScript 型別檢查及 Vitest，通過後才以 `npx vite build --base=/taiwan-mahjong-online/` 建置並部署至 GitHub Pages，提供免後端即可遊玩的線上試玩體驗。
+
+
+## 工程設計與驗證範圍
+
+- [版本變更紀錄](CHANGELOG.md)（實際線上 Workers 版本以 `/api/health` 回傳為準）
+
+- [線上對戰信任邊界、房間生命週期與規則驗證](docs/engineering.md)
+- [AI 棋力評估與後續研究方向](docs/ai-evaluation.md)
+
+首頁美術圖為設計概念，不是實機截圖；GitHub Pages 為單人試玩版，完整多人對戰需部署 Cloudflare Worker。
+
+### 線上閒置與手機版面回歸
+
+CI 使用本機 Wrangler 與真實 WebSocket 驗證等待室閒置 32 秒後開局、真人思考 12 秒後出牌，以及座位視角隔離；不以心跳掩蓋休眠問題。手機窄版採雙列手牌及獨立頂部資訊區，測試 320–1280px 的手牌幾何邊界；實機觸控仍須驗收。GitHub Pages 的多人入口導向 Workers 正式站。

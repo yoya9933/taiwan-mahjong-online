@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
-import { tileKindOf, type TileId } from '../engine';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { isSameAction, tileKindOf, type PlayerAction, type PlayerView, type TileId } from '../engine';
+import { DEFAULT_AUTO_PLAY, getAutoAction } from './autoPlay';
+import { AutoPlayMenu } from './components/AutoPlayMenu';
 import { bgmEngine } from './audio/bgmEngine';
 import { ActionBar } from './components/ActionBar';
 import { CalloutBanner } from './components/CalloutBanner';
@@ -12,7 +14,7 @@ import { TenpaiHintBar } from './components/TenpaiHintBar';
 import { TurnPrompt } from './components/TurnPrompt';
 import { WaitingRoom } from './components/WaitingRoom';
 import { WinCelebrationOverlay } from './components/WinCelebrationOverlay';
-import type { ReplayRecord } from './replay/replayStore';
+import { parseReplayJson, type ReplayRecord } from './replay/replayStore';
 import { MahjongTableCanvas } from './table/MahjongTableCanvas';
 import { useOnlineRoom } from './useOnlineRoom';
 import { useSinglePlayerGame } from './useSinglePlayerGame';
@@ -23,7 +25,31 @@ export function App() {
   const [hoveredTileId, setHoveredTileId] = useState<TileId | null>(null);
   const [showReplayList, setShowReplayList] = useState(false);
   const [activeReplay, setActiveReplay] = useState<ReplayRecord | null>(null);
+  const [replayNotice, setReplayNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('replay');
+    if (!id) return;
+    if (!/^[a-f0-9]{32}$/.test(id)) { setReplayNotice('牌譜網址無效'); return; }
+    const controller = new AbortController();
+    setReplayNotice('正在載入公開牌譜…');
+    void (async () => {
+      try {
+        const response = await fetch(`/api/replays/${id}`, { signal: controller.signal });
+        if (!response.ok) throw new Error(response.status === 404 ? '找不到此牌譜' : '暫時無法載入公開牌譜');
+        const replay = parseReplayJson(await response.text());
+        if (controller.signal.aborted) return;
+        setReplayNotice(null);
+        setActiveReplay(replay);
+      } catch (error) {
+        if (!controller.signal.aborted) setReplayNotice(error instanceof Error ? error.message : '牌譜載入失敗');
+      }
+    })();
+    return () => controller.abort();
+  }, []);
   const [finishedWinAnimKey, setFinishedWinAnimKey] = useState<string | null>(null);
+  const [autoPlay, setAutoPlay] = useState(DEFAULT_AUTO_PLAY);
+  const submittedViewRef = useRef<PlayerView | null>(null);
 
   const isOnlinePlaying = Boolean(online.room && online.room.phase !== 'waiting' && online.playerView);
   const isSinglePlaying = !isOnlinePlaying && single.inGame && Boolean(single.playerView);
@@ -32,10 +58,37 @@ export function App() {
   const activeView = isOnlinePlaying ? online.playerView : single.playerView;
   const activeSelectedTileId = isOnlinePlaying ? online.selectedTileId : single.selectedTileId;
   const activeIsDealing = isOnlinePlaying ? online.isDealing : single.isDealing;
-  const activeDispatch = isOnlinePlaying ? online.dispatchAction : single.dispatchAction;
+  const dispatch = isOnlinePlaying ? online.dispatchAction : single.dispatchAction;
+  const activeDispatch = useCallback((action: PlayerAction) => {
+    if (activeView?.spectator || (isOnlinePlaying && online.status !== 'connected') ||
+        !activeView?.legalActions.some(legal => isSameAction(legal, action))) return;
+    submittedViewRef.current = activeView;
+    dispatch(action);
+  }, [activeView, dispatch, isOnlinePlaying, online.status]);
   const setActiveSelectedTileId = isOnlinePlaying
     ? online.setSelectedTileId
     : single.setSelectedTileId;
+
+  // Explicitly opt in per table; never carry automation into a replay or new match.
+  useEffect(() => {
+    if (!isInActiveTable) {
+      setAutoPlay(DEFAULT_AUTO_PLAY);
+      submittedViewRef.current = null;
+    }
+  }, [isInActiveTable]);
+
+  useEffect(() => {
+    if (!isInActiveTable || !activeView || activeIsDealing || activeSelectedTileId !== null ||
+        (isOnlinePlaying && online.status !== 'connected')) return;
+    const action = getAutoAction(activeView, autoPlay);
+    if (!action || submittedViewRef.current === activeView) return;
+    // A short delay lets the tile/claim appear and permits a manual override.
+    const timer = window.setTimeout(() => {
+      if (submittedViewRef.current !== activeView) activeDispatch(action);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [isInActiveTable, activeView, activeIsDealing, activeSelectedTileId, autoPlay,
+      isOnlinePlaying, online.status, activeDispatch]);
 
   // Auto-start gentle Japanese BGM while at the table (when enabled), fade out in lobby
   useEffect(() => {
@@ -55,7 +108,7 @@ export function App() {
 
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (target?.closest('input, textarea, button, summary, select, a, [contenteditable="true"]')) return;
 
       if (e.key === 'm' || e.key === 'M') {
         single.toggleSfx();
@@ -120,7 +173,14 @@ export function App() {
 
   // 0. Interactive Replay Playback Mode
   if (activeReplay) {
-    return <ReplayViewer record={activeReplay} onClose={() => setActiveReplay(null)} />;
+    return <ReplayViewer record={activeReplay} onClose={() => {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('replay')) {
+        url.searchParams.delete('replay');
+        window.history.replaceState(null, '', url);
+      }
+      setActiveReplay(null);
+    }} />;
   }
 
   // 1. Online Waiting Room
@@ -146,6 +206,7 @@ export function App() {
         <LobbyScreen
           initialSettings={single.settings}
           onlineError={online.error}
+          replayNotice={replayNotice}
           onlineStatus={online.status}
           onStartMatch={single.startNewMatch}
           onCreateOnlineRoom={online.createRoom}
@@ -180,6 +241,9 @@ export function App() {
   const activeTenpaiHints = isOnlinePlaying ? online.tenpaiHints : single.tenpaiHints;
   const activeCallout = isOnlinePlaying ? online.activeCallout : single.activeCallout;
   const activeSettlement = isOnlinePlaying ? online.settlement : single.settlement;
+  const activeMatchFormat = isOnlinePlaying ? online.room?.matchFormat ?? 'free' : single.settings.matchFormat ?? 'free';
+  const activeMatchComplete = isOnlinePlaying ? online.room?.matchComplete : single.matchComplete;
+  const activeMatchStats = isOnlinePlaying ? online.room?.matchStats : single.matchStats;
   const activeLeave = isOnlinePlaying ? online.leaveRoom : single.leaveToLobby;
   const activeNextRound = isOnlinePlaying ? online.nextRound : single.nextRound;
   const activeLastReplay = isOnlinePlaying ? online.lastReplay : single.lastReplay;
@@ -197,6 +261,7 @@ export function App() {
     <div className="table-viewport">
       <MahjongTableCanvas
         view={view}
+        animateDiscards
         selectedTileId={activeSelectedTileId}
         highlightKind={highlightKind}
         lastDiscard={activeLastDiscard}
@@ -230,12 +295,17 @@ export function App() {
         seatNames={activeSeatNames}
         roundNumber={activeRoundNumber}
         roomCode={activeRoomCode}
+        matchFormat={activeMatchFormat}
         bgmEnabled={single.bgmEnabled}
         sfxEnabled={single.sfxEnabled}
         voiceEnabled={single.voiceEnabled}
         onToggleBgm={single.toggleBgm}
         onToggleSfx={single.toggleSfx}
         onToggleVoice={single.toggleVoice}
+        autoPlayMenu={view.spectator ? undefined : <AutoPlayMenu options={autoPlay} onChange={setAutoPlay} />}
+        spectatorCount={isOnlinePlaying ? online.room?.spectatorCount : undefined}
+        stamps={isOnlinePlaying && online.status === 'connected' && online.room?.phase === 'playing' ? online.stamps : undefined}
+        onSendStamp={isOnlinePlaying && !view.spectator && online.status === 'connected' && online.room?.phase === 'playing' ? online.sendStamp : undefined}
         onLeave={activeLeave}
       />
 
@@ -249,7 +319,7 @@ export function App() {
         <TenpaiHintBar selectedTileId={focusTileId} tenpaiHints={activeTenpaiHints} />
       )}
 
-      {!activeIsDealing && <ActionBar view={view} onAction={activeDispatch} />}
+      {!activeIsDealing && !view.spectator && <ActionBar view={view} onAction={activeDispatch} />}
 
       {!isPlayingWinAnim && (
         <CalloutBanner callout={activeCallout} characters={activeCharacters} />
@@ -273,7 +343,9 @@ export function App() {
           characters={activeCharacters}
           seatNames={activeSeatNames}
           canAdvance={canAdvance}
+          matchStats={activeMatchComplete ? activeMatchStats : undefined}
           onOpenReplay={activeLastReplay ? () => setActiveReplay(activeLastReplay) : undefined}
+          onShareReplay={isOnlinePlaying && !view.spectator && online.status === 'connected' ? online.shareReplay : undefined}
           onNextRound={activeNextRound}
           onLeave={activeLeave}
         />

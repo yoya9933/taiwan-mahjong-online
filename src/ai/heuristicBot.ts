@@ -54,7 +54,7 @@ function tileIsolationPenalty(kind: TileKind, handCounts: readonly number[]): nu
   if (r <= 8 && handCounts[kind + 1] > 0) score += 3;
   if (r >= 3 && handCounts[kind - 2] > 0) score += 1;
   if (r <= 7 && handCounts[kind + 2] > 0) score += 1;
-  if (r >= 3 && r <= 7) score += 1;
+  if (r >= 3 && r <= 7) score += 1; // middle tiles slightly preferred to keep
   return score;
 }
 
@@ -88,90 +88,6 @@ function isValueHonor(kind: TileKind, view: PlayerView): boolean {
   const seatWindKind = 27 + ((view.viewerSeat - view.dealer + 4) % 4);
   const prevWindKind = 27 + view.prevailingWind;
   return kind === seatWindKind || kind === prevWindKind;
-}
-
-/**
- * River-reading defense score for discarding `kind` (positive = safer to discard, negative = dangerous).
- * Uses opponent threat levels, Genbutsu (現物), Suji (筋牌), Kabe (壁牌), and dead honors.
- */
-function computeRiverSafetyBonus(
-  kind: TileKind,
-  shanten: number,
-  view: PlayerView,
-  seen: readonly number[],
-): number {
-  let totalThreat = 0;
-  let safetyScore = 0;
-
-  const lateFactor = view.remainingTiles < 20 ? 1.0 : view.remainingTiles < 36 ? 0.55 : 0.15;
-
-  for (const p of view.players) {
-    if (p.seat === view.viewerSeat) continue;
-
-    // Estimate how likely this opponent is tenpai / near-tenpai
-    let threat = lateFactor * 0.45;
-    if (p.melds.length >= 3) threat += 0.75;
-    else if (p.melds.length === 2) threat += 0.4;
-    else if (p.melds.length === 1 && view.remainingTiles < 32) threat += 0.2;
-
-    if (threat <= 0.12) continue;
-    totalThreat += threat;
-
-    const oppDiscardKinds = new Set(p.discards.map(tileKindOf));
-
-    // 1. Genbutsu (現物): already discarded by this opponent
-    if (oppDiscardKinds.has(kind)) {
-      safetyScore += 70 * threat;
-      continue;
-    }
-
-    // 2. Suji (筋牌): e.g. opponent discarded 4 -> 1 and 7 are safer
-    if (isSuit(kind)) {
-      const r = rankOf(kind)!;
-      const sujiSafe =
-        (r === 1 && oppDiscardKinds.has(kind + 3)) ||
-        (r === 2 && oppDiscardKinds.has(kind + 3)) ||
-        (r === 3 && oppDiscardKinds.has(kind + 3)) ||
-        (r === 7 && oppDiscardKinds.has(kind - 3)) ||
-        (r === 8 && oppDiscardKinds.has(kind - 3)) ||
-        (r === 9 && oppDiscardKinds.has(kind - 3)) ||
-        (r === 4 && oppDiscardKinds.has(kind - 3) && oppDiscardKinds.has(kind + 3)) ||
-        (r === 5 && oppDiscardKinds.has(kind - 3) && oppDiscardKinds.has(kind + 3)) ||
-        (r === 6 && oppDiscardKinds.has(kind - 3) && oppDiscardKinds.has(kind + 3));
-      if (sujiSafe) {
-        safetyScore += 22 * threat;
-      }
-    }
-  }
-
-  if (totalThreat <= 0.15) return 0;
-
-  // 3. Kabe / No-Chance (壁牌): 4 visible copies of an adjacent number block sequences
-  if (isSuit(kind)) {
-    const r = rankOf(kind)!;
-    const wallLeft = r >= 2 && seen[kind - 1] >= 4;
-    const wallRight = r <= 8 && seen[kind + 1] >= 4;
-    if ((r === 1 && wallRight) || (r === 9 && wallLeft)) {
-      safetyScore += 32 * totalThreat;
-    } else if ((r === 2 && wallRight) || (r === 8 && wallLeft)) {
-      safetyScore += 22 * totalThreat;
-    }
-  } else if (seen[kind] >= 3) {
-    // 3rd/4th honor is almost dead
-    safetyScore += 28 * totalThreat;
-  }
-
-  // 4. Penalize pushing live middle tiles (3..7) when far from tenpai against threats
-  if (isSuit(kind)) {
-    const r = rankOf(kind)!;
-    if (r >= 3 && r <= 7 && seen[kind] <= 1 && shanten >= 2) {
-      safetyScore -= 38 * totalThreat;
-    }
-  }
-
-  // Scale defense aggressiveness by our own distance to tenpai (push at 0-shanten, fold at >=2-shanten)
-  const defenseWeight = shanten >= 3 ? 2.4 : shanten === 2 ? 1.6 : shanten === 1 ? 0.55 : 0.2;
-  return safetyScore * defenseWeight;
 }
 
 /**
@@ -257,8 +173,8 @@ function discardPriorityScore(
   ukeire: number,
   view: PlayerView,
   handCounts: readonly number[],
-  seen: readonly number[],
   difficulty: BotDifficulty,
+  seen: readonly number[],
 ): number {
   // Lower shanten is overwhelmingly best; higher ukeire is second
   let score = -shanten * 10000 + ukeire * 100;
@@ -273,7 +189,14 @@ function discardPriorityScore(
   }
 
   if (difficulty === 'hard') {
-    score += computeRiverSafetyBonus(kind, shanten, view, seen);
+    // Taiwan's temporary furiten does not make previously discarded tiles
+    // permanently safe. Do not treat opponents' past discards as genbutsu.
+    // In a late, distant hand, prefer honors with more copies publicly accounted for.
+    // This is a modest heuristic, not a calibrated deal-in probability.
+    if (view.remainingTiles < 24 && shanten >= 2 && isHonor(kind)) {
+      score += Math.max(0, seen[kind] - 1) * 45;
+    }
+
     score += computeYakuDiscardPenalty(kind, handCounts, view);
   }
 
@@ -302,7 +225,7 @@ function chooseBestDiscard(
       const shanten = calculateShantenFromCounts(handCounts, openMeldCount, allowLigu);
       const ukeire = computeUkeire(handCounts, openMeldCount, shanten, seen, allowLigu);
       handCounts[kind]++;
-      score = discardPriorityScore(kind, shanten, ukeire, view, handCounts, seen, difficulty);
+      score = discardPriorityScore(kind, shanten, ukeire, view, handCounts, difficulty, seen);
       testedKinds.set(kind, score);
     }
     if (score > bestScore) {
@@ -405,7 +328,7 @@ export function createHeuristicBot(difficulty: BotDifficulty, seed = 42): Mahjon
           const remaining = view.hand.filter((id) => !removeSet.includes(id));
           const nextShanten = calculateShantenFromCounts(
             countTiles(remaining),
-            openMeldCount + 1,
+            openMeldCount + (kong.type === 'kong_concealed' ? 1 : 0),
             false,
           );
           if (nextShanten <= currentShanten) {
@@ -433,7 +356,7 @@ export function createHeuristicBot(difficulty: BotDifficulty, seed = 42): Mahjon
       for (const action of legal) {
         if (action.type === 'kong_exposed') {
           const remaining = view.hand.filter((id) => !action.tiles.includes(id));
-          const sh = calculateShantenFromCounts(countTiles(remaining), openMeldCount + 1, false);
+          const sh = calculateShantenFromCounts(countTiles(remaining), openMeldCount + 1);
           if (sh < bestShanten) {
             bestShanten = sh;
             bestClaim = action;
@@ -448,14 +371,8 @@ export function createHeuristicBot(difficulty: BotDifficulty, seed = 42): Mahjon
           const strictlyBetter = res.shanten < bestShanten;
           const sameTenpaiBetterWaits =
             res.shanten === 0 && bestShanten === 0 && res.ukeire > bestUkeire + 2;
-          // Hard AI: pung value honors (三元牌/門風/圈風) even at equal shanten to secure +1/+2 tai
-          const valueHonorPung =
-            difficulty === 'hard' &&
-            action.type === 'pung' &&
-            isValueHonor(tileKindOf(action.tiles[0]), view) &&
-            res.shanten <= bestShanten;
 
-          if (strictlyBetter || sameTenpaiBetterWaits || valueHonorPung) {
+          if (strictlyBetter || sameTenpaiBetterWaits) {
             bestShanten = res.shanten;
             bestUkeire = res.ukeire;
             bestClaim = action;

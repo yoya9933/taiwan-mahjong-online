@@ -1,6 +1,10 @@
+import type { ReactNode } from 'react';
+import { MATCH_FORMATS, type MatchFormat } from '../../engine/match';
 import { tileKindOf, type MeldKind, type PlayerView, type Seat } from '../../engine';
 import type { CharacterProfile } from '../characters';
 import { TileBadge } from './TileBadge';
+import { STAMPS, type StampId } from '../../shared/stamps';
+import { StampMenu } from './StampMenu';
 
 interface SeatHudProps {
   view: PlayerView;
@@ -9,6 +13,8 @@ interface SeatHudProps {
   seatNames?: [string, string, string, string];
   roomCode?: string | null;
   roundNumber: number;
+  matchFormat?: MatchFormat;
+  spectatorCount?: number;
   bgmEnabled: boolean;
   sfxEnabled: boolean;
   voiceEnabled: boolean;
@@ -16,6 +22,9 @@ interface SeatHudProps {
   onToggleSfx: () => void;
   onToggleVoice: () => void;
   onLeave: () => void;
+  autoPlayMenu?: ReactNode;
+  stamps?: Partial<Record<Seat, StampId>>;
+  onSendStamp?: (stampId: StampId) => void;
 }
 
 const WIND_LABELS = ['東', '南', '西', '北'] as const;
@@ -47,12 +56,17 @@ export function SeatHud({
   seatNames,
   roomCode,
   roundNumber,
+  matchFormat,
+  spectatorCount,
   bgmEnabled,
   sfxEnabled,
   voiceEnabled,
   onToggleBgm,
   onToggleSfx,
   onToggleVoice,
+  autoPlayMenu,
+  stamps,
+  onSendStamp,
   onLeave,
 }: SeatHudProps) {
   const mySeat = view.viewerSeat;
@@ -67,6 +81,9 @@ export function SeatHud({
               <span className="divider">|</span>
             </>
           )}
+          {view.spectator && <span className="match-format-chip">觀戰</span>}
+          {!!spectatorCount && <span className="match-format-chip" title="觀戰人數">觀 {spectatorCount}</span>}
+          {matchFormat && matchFormat !== 'free' && <span className="match-format-chip">{MATCH_FORMATS[matchFormat].split('（')[0]}</span>}
           <span className="plaque-wind">
             {WIND_LABELS[view.prevailingWind]}風第 {roundNumber} 局
           </span>
@@ -108,6 +125,8 @@ export function SeatHud({
           >
             {voiceEnabled ? '🗣️ 語音' : '🗣️ 關'}
           </button>
+          {autoPlayMenu}
+          {onSendStamp && <StampMenu onSend={onSendStamp} />}
           <button type="button" className="btn-exit" onClick={onLeave}>
             大廳
           </button>
@@ -122,6 +141,7 @@ export function SeatHud({
         const isTurn = view.turn === seat && view.phase !== 'round_over';
         const isDealer = view.dealer === seat;
         const displayName = seatNames?.[seat] || char.name;
+        const stamp = stamps?.[seat];
         const showHudMeldDock = seat !== mySeat && (p.melds.length > 0 || p.flowers.length > 0);
 
         return (
@@ -143,8 +163,9 @@ export function SeatHud({
 
               <div className="seat-info">
                 <div className="seat-name-row">
-                  <strong>{seat === mySeat ? `${displayName} (你)` : displayName}</strong>
+                  <strong>{!view.spectator && seat === mySeat ? `${displayName} (你)` : displayName}</strong>
                   {isDealer && <span className="dealer-chip">莊</span>}
+                  {p.readyDeclaration && <span className="dealer-chip">{p.readyDeclaration === 'heavenly' ? '天聽' : '地聽'}</span>}
                 </div>
                 <div className="seat-score-row">
                   <span className="coin-dot" aria-hidden="true" />
@@ -157,6 +178,12 @@ export function SeatHud({
               </span>
             </div>
 
+            {stamp && (
+              <div className="seat-stamp-bubble" role="status" style={{ borderColor: char.secondaryColor }}>
+                {char.portraitUrl && <img src={char.portraitUrl} alt="" />}
+                <span><span className="stamp-sr-only">{displayName}：</span>{STAMPS[stamp]}</span>
+              </div>
+            )}
             {showHudMeldDock && (
               <div className="seat-melds-dock" aria-label={`${displayName} 副露與花牌`}>
                 {p.melds.map((meld, mi) => {

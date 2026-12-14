@@ -1,4 +1,6 @@
 import type { BotDifficulty } from '../ai';
+import type { StampId } from './stamps';
+import type { MatchFormat, MatchStats } from '../engine/match';
 import type {
   GameEvent,
   PlayerAction,
@@ -27,6 +29,10 @@ export interface RoomSnapshot {
   phase: RoomPhase;
   rulePreset: RulePresetKey;
   botDifficulty: BotDifficulty;
+  matchFormat?: MatchFormat;
+  matchStats?: MatchStats;
+  matchComplete?: boolean;
+  spectatorCount?: number;
   roundNumber: number;
   seats: [RoomSeatInfo, RoomSeatInfo, RoomSeatInfo, RoomSeatInfo];
   turnDeadline: number | null;
@@ -34,14 +40,15 @@ export interface RoomSnapshot {
 }
 
 export type C2SMessage =
-  | { t: 'join'; name: string; characterId: string; token?: string }
+  | { t: 'join'; name: string; characterId: string; token?: string; spectate?: boolean }
   | { t: 'sit'; seat: Seat }
   | { t: 'update_character'; characterId: string }
-  | { t: 'update_config'; rulePreset: RulePresetKey; botDifficulty: BotDifficulty }
+  | { t: 'update_config'; rulePreset: RulePresetKey; botDifficulty: BotDifficulty; matchFormat?: MatchFormat }
   | { t: 'ready'; ready: boolean }
   | { t: 'start_match' }
   | { t: 'next_round' }
   | { t: 'action'; seq: number; action: PlayerAction }
+  | { t: 'stamp'; stampId: StampId }
   | { t: 'ping' };
 
 export interface OnlineReplayPayload {
@@ -65,4 +72,5 @@ export type S2CMessage =
       replay?: OnlineReplayPayload | null;
     }
   | { t: 'error'; code: string; message: string }
+  | { t: 'stamp'; seat: Seat; stampId: StampId }
   | { t: 'pong' };

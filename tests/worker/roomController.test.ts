@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createRound, getLegalActions, type GameEvent } from '../../src/engine';
 import type { S2CMessage } from '../../src/shared/protocol';
 import { RoomController, type RoomHostAdapter } from '../../worker/roomController';
 
@@ -6,6 +7,7 @@ interface TestHarness {
   controller: RoomController;
   messages: Map<string, S2CMessage[]>;
   getNow: () => number;
+  advanceTime: (ms: number) => void;
   advanceToAlarm: () => boolean;
   getLastState: (clientId: string) => Extract<S2CMessage, { t: 'state' }> | undefined;
   getLastWelcome: (clientId: string) => Extract<S2CMessage, { t: 'welcome' }> | undefined;
@@ -25,7 +27,7 @@ function createHarness(roomCode = 'AB12CD'): TestHarness {
         arr = [];
         messages.set(clientId, arr);
       }
-      arr.push(msg);
+      arr.push(JSON.parse(JSON.stringify(msg)) as S2CMessage);
     },
     scheduleAlarm(atTimestampMs) {
       nextAlarmMs = atTimestampMs;
@@ -36,6 +38,9 @@ function createHarness(roomCode = 'AB12CD'): TestHarness {
     randomToken() {
       return `tok-${tokenSeq++}`;
     },
+    randomSeed() {
+      return `private-test-seed-${tokenSeq++}`;
+    },
   };
 
   const controller = new RoomController(roomCode, adapter);
@@ -44,6 +49,7 @@ function createHarness(roomCode = 'AB12CD'): TestHarness {
     controller,
     messages,
     getNow: () => nowMs,
+    advanceTime: (ms) => { nowMs += ms; },
     advanceToAlarm() {
       if (nextAlarmMs === null) return false;
       nowMs = Math.max(nowMs, nextAlarmMs);
@@ -195,6 +201,21 @@ describe('RoomController (M4 Online Multiplayer)', () => {
     expect(h.getLastState('c1-new')?.view.viewerSeat).toBe(0);
   });
 
+  it('keeps another player’s countdown unchanged on an unrelated reconnect', () => {
+    const h = createHarness();
+    const join = { t: 'join', name: 'Player', characterId: 'lin-qinghe' } as const;
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('b', join);
+    h.controller.handleMessage('b', { t: 'ready', ready: true });
+    h.controller.handleMessage('a', { t: 'start_match' });
+    const deadline = h.controller.getSnapshot().turnDeadline;
+    expect(deadline).not.toBeNull();
+    const token = h.getLastWelcome('b')!.token;
+    h.controller.handleDisconnect('b');
+    h.controller.handleMessage('b-new', { ...join, token });
+    expect(h.controller.getSnapshot().turnDeadline).toBe(deadline);
+  });
+
   it('auto-plays timeouts and completes a full round to zero-sum settlement + next_round', () => {
     const h = createHarness('FULL01');
 
@@ -226,36 +247,217 @@ describe('RoomController (M4 Online Multiplayer)', () => {
     expect(h.controller.getSnapshot().phase).toBe('playing');
     expect(h.controller.getSnapshot().roundNumber).toBe(2);
   });
+});
 
-  it('preserves host clientId mapping across Durable Object hibernation wake-up', () => {
-    const h1 = createHarness('HIB001');
-    h1.controller.handleMessage('ws-host-1', {
-      t: 'join',
-      name: '房主',
-      characterId: 'lin-qinghe',
-    });
+describe('room security regression tests', () => {
+  const join = { t: 'join', name: 'Player', characterId: 'lin-qinghe' } as const;
 
-    // Simulate DO hibernation: persist state and re-instantiate controller with live socket tag
-    const persisted = structuredClone(h1.controller.exportState());
-    const messages = new Map<string, S2CMessage[]>();
-    const restored = new RoomController(
-      'HIB001',
-      {
-        send(clientId, msg) {
-          const list = messages.get(clientId) ?? [];
-          list.push(msg);
-          messages.set(clientId, list);
-        },
-        scheduleAlarm() {},
-        now: () => 1_700_000_010_000,
-        randomToken: () => 'tok-new',
-      },
-      persisted,
-      new Set(['ws-host-1']),
-    );
+  it('does not allocate two seats to one socket and hands over the waiting-room host', () => {
+    const h = createHarness();
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('b', join);
+    expect(h.controller.getSnapshot().seats.filter(s => s.kind === 'human')).toHaveLength(2);
+    expect(h.getErrors('a').at(-1)?.code).toBe('ALREADY_JOINED');
+    h.controller.handleDisconnect('a');
+    expect(h.controller.getSnapshot().seats[0].kind).toBe('empty');
+    expect(h.controller.getSnapshot().hostSeat).toBe(1);
+    expect(h.controller.getSnapshot().seats[1].ready).toBe(true);
+    h.controller.handleMessage('b', { t: 'start_match' });
+    expect(h.controller.getSnapshot().phase).toBe('playing');
+  });
 
-    restored.handleMessage('ws-host-1', { t: 'start_match' });
+  it('does not allow a joined connection to take over a second seat by token', () => {
+    const h = createHarness();
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('b', join);
+    h.controller.handleMessage('a', { ...join, token: h.getLastWelcome('b')!.token });
+    expect(h.getErrors('a').at(-1)?.code).toBe('ALREADY_JOINED');
+    expect(h.controller.getSnapshot().seats[1].connected).toBe(true);
+  });
+
+  it('keeps live socket ownership when restoring persisted room state', () => {
+    const h = createHarness();
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('b', join);
+    const restored = new RoomController('AB12CD', {
+      send() {}, scheduleAlarm() {}, now: h.getNow,
+      randomToken: () => 'new-token', randomSeed: () => 'new-seed',
+    }, structuredClone(h.controller.exportState()), new Set(['a', 'b']));
+    restored.handleMessage('b', { t: 'ready', ready: true });
+    expect(restored.getSnapshot().seats[1].ready).toBe(true);
+    restored.handleMessage('a', { t: 'start_match' });
     expect(restored.getSnapshot().phase).toBe('playing');
-    expect(restored.getSnapshot().roundNumber).toBe(1);
+  });
+
+  it('publishes no private seed during play and redacts concealed-kong events in serialized packets', () => {
+    const h = createHarness();
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('b', join);
+    h.controller.handleMessage('b', { t: 'ready', ready: true });
+    h.controller.handleMessage('a', { t: 'start_match' });
+    const data = h.controller.exportState();
+    expect(data.roundState!.rngSeed).toMatch(/^private-test-seed-/);
+    expect(JSON.stringify(h.getLastState('b'))).not.toContain(data.roundState!.rngSeed);
+    expect(h.getLastState('b')!.replay).toBeNull();
+
+    // Find a real, legal concealed kong on a deterministically generated opening hand.
+    let fixture = createRound({ seed: 'kong-0', dealer: 0 }).state;
+    for (let i = 1; i < 5000 && !getLegalActions(fixture, 0).some(a => a.type === 'kong_concealed'); i++) {
+      fixture = createRound({ seed: 'kong-' + i, dealer: 0 }).state;
+    }
+    const action = getLegalActions(fixture, 0).find(a => a.type === 'kong_concealed');
+    if (!action || action.type !== 'kong_concealed') throw new Error('No kong fixture found');
+    data.roundState = fixture;
+    h.controller.handleMessage('a', { t: 'action', seq: data.seq, action });
+    const kongEvent = (client: string) => h.getLastState(client)!.events.find(
+      (event): event is Extract<GameEvent, { type: 'meld_declared' }> =>
+        event.type === 'meld_declared' && event.kind === 'kong_concealed',
+    );
+    expect(kongEvent('a')?.tiles).toEqual(action.tiles);
+    expect(kongEvent('b')?.tiles).toEqual([]);
+    expect(h.getLastState('b')!.view.players[0].melds[0].tiles).toEqual([null, null, null, null]);
+  });
+});
+
+it('restores a human deadline when a disconnected player rejoins before auto-play', () => {
+  const h = createHarness();
+  const join = { t: 'join', name: 'Host', characterId: 'lin-qinghe' } as const;
+  h.controller.handleMessage('a', join);
+  const token = h.getLastWelcome('a')!.token;
+  h.controller.handleMessage('a', { t: 'start_match' });
+  h.controller.handleDisconnect('a');
+  expect(h.controller.exportState().botDueAt).not.toBeNull();
+  h.controller.handleMessage('a-new', { ...join, token });
+  expect(h.controller.exportState().botDueAt).toBeNull();
+  expect(h.controller.getSnapshot().turnDeadline).toBeGreaterThan(h.getNow());
+  expect(h.advanceToAlarm()).toBe(true);
+  expect(h.controller.exportState().seq).toBeGreaterThan(1);
+});
+
+
+describe('table stamp authorization and throttling', () => {
+  const join = { t: 'join', name: 'Player', characterId: 'lin-qinghe' } as const;
+  const stamp = { t: 'stamp', stampId: 'nice' } as const;
+  const sent = (h: TestHarness, id: string) => (h.messages.get(id) ?? []).filter(m => m.t === 'stamp');
+
+  function playingRoom() {
+    const h = createHarness();
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('b', join);
+    h.controller.handleMessage('b', { t: 'ready', ready: true });
+    h.controller.handleMessage('a', { t: 'start_match' });
+    return h;
+  }
+
+  it('ignores unjoined senders and waiting-room stamps', () => {
+    const h = createHarness();
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('a', stamp);
+    h.controller.handleMessage('unjoined', stamp);
+    expect(sent(h, 'a')).toEqual([]);
+    expect(h.controller.exportState().lastStampAt).toBeUndefined();
+  });
+
+  it('broadcasts only public fixed-phrase packets without altering play or timers', () => {
+    const h = playingRoom();
+    const before = structuredClone(h.controller.exportState());
+    h.controller.handleMessage('unjoined', stamp);
+    h.controller.handleMessage('b', stamp);
+    const expected = [{ t: 'stamp', seat: 1, stampId: 'nice' }];
+    expect(sent(h, 'a')).toEqual(expected);
+    expect(sent(h, 'b')).toEqual(expected);
+    expect(sent(h, 'unjoined')).toEqual([]);
+    const { lastStampAt, ...after } = h.controller.exportState();
+    expect(after).toEqual(before);
+    expect(lastStampAt?.[1]).toBe(h.getNow());
+  });
+
+  it('limits each seat independently and preserves the cooldown across reconnect', () => {
+    const h = playingRoom();
+    const token = h.getLastWelcome('b')!.token;
+    h.controller.handleMessage('b', stamp);
+    h.controller.handleMessage('b', stamp);
+    h.controller.handleMessage('a', stamp);
+    expect(sent(h, 'a')).toHaveLength(2);
+    h.controller.handleDisconnect('b');
+    h.controller.handleMessage('b-new', { ...join, token });
+    h.controller.handleMessage('b-new', stamp);
+    expect(sent(h, 'a')).toHaveLength(2);
+    h.advanceTime(2499);
+    h.controller.handleMessage('b-new', stamp);
+    expect(sent(h, 'a')).toHaveLength(2);
+    h.advanceTime(1);
+    h.controller.handleMessage('b-new', stamp);
+    expect(sent(h, 'a')).toHaveLength(3);
+  });
+
+  it('restores the seat cooldown after Durable Object hibernation', () => {
+    const h = playingRoom();
+    h.controller.handleMessage('a', stamp);
+    const received: S2CMessage[] = [];
+    const restored = new RoomController('AB12CD', {
+      send: (_id, msg) => received.push(msg),
+      scheduleAlarm() {}, now: h.getNow,
+      randomToken: () => 'unused-token', randomSeed: () => 'unused-seed',
+    }, structuredClone(h.controller.exportState()), new Set(['a', 'b']));
+    restored.handleMessage('a', stamp);
+    expect(received).toHaveLength(0);
+    h.advanceTime(2500);
+    restored.handleMessage('a', stamp);
+    expect(received.filter(m => m.t === 'stamp')).toHaveLength(2);
+  });
+});
+
+
+describe('read-only spectator seats', () => {
+  const join = { t: 'join', name: 'Player', characterId: 'lin-qinghe' } as const;
+
+  it('admits a fifth visitor without a seat token and publishes no private hand or legal action', () => {
+    const h = createHarness();
+    for (const client of ['a','b','c','d']) h.controller.handleMessage(client, join);
+    h.controller.handleMessage('watcher', join);
+    expect(h.getLastWelcome('watcher')?.seat).toBeNull();
+    expect(h.getLastWelcome('watcher')?.token).toBe('');
+    expect(h.controller.getSnapshot().spectatorCount).toBe(1);
+    for (const client of ['b','c','d']) h.controller.handleMessage(client, { t: 'ready', ready: true });
+    h.controller.handleMessage('a', { t: 'start_match' });
+    const packet = h.getLastState('watcher')!;
+    expect(packet.view.spectator).toBe(true);
+    expect(packet.view.hand).toEqual([]);
+    expect(packet.view.lastDrawnTile).toBeNull();
+    expect(packet.view.legalActions).toEqual([]);
+    expect(packet.view.players.every(player => player.hand === undefined)).toBe(true);
+    expect(packet.replay).toBeNull();
+    const before = structuredClone(h.controller.exportState());
+    h.controller.handleMessage('watcher', { t: 'action', seq: packet.seq, action: { type: 'discard', seat: 0, tile: 0 } });
+    h.controller.handleMessage('watcher', { t: 'stamp', stampId: 'nice' });
+    h.controller.handleMessage('watcher', { t: 'start_match' });
+    expect(h.getErrors('watcher').every(error => error.code === 'SPECTATOR_READ_ONLY')).toBe(true);
+    expect(h.controller.exportState()).toEqual(before);
+    h.controller.handleDisconnect('watcher');
+    expect(h.controller.getSnapshot().spectatorCount).toBe(0);
+  });
+
+  it('redacts all concealed kongs for a live spectator and preserves existing player perspectives', () => {
+    const h = createHarness();
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('a', { t: 'start_match' });
+    h.controller.handleMessage('watcher', join);
+    const data = h.controller.exportState();
+    let fixture = createRound({ seed: 'spectator-kong-0', dealer: 0 }).state;
+    for (let i = 1; i < 5000 && !getLegalActions(fixture, 0).some(a => a.type === 'kong_concealed'); i++) {
+      fixture = createRound({ seed: 'spectator-kong-' + i, dealer: 0 }).state;
+    }
+    const action = getLegalActions(fixture, 0).find(a => a.type === 'kong_concealed');
+    if (!action || action.type !== 'kong_concealed') throw new Error('No kong fixture');
+    data.roundState = fixture;
+    h.controller.handleMessage('a', { t: 'action', seq: data.seq, action });
+    const watcher = h.getLastState('watcher')!;
+    expect(watcher.view.players[0].melds[0].tiles).toEqual([null,null,null,null]);
+    expect(watcher.events.find(e => e.type === 'meld_declared')).toMatchObject({ tiles: [] });
+    expect(h.getLastState('a')!.view.players[0].melds[0].tiles).toEqual(action.tiles);
+    expect(watcher.view.pendingClaim?.eligibleSeats ?? []).toEqual([]);
+    expect(JSON.stringify(watcher)).not.toContain(fixture.rngSeed);
   });
 });

@@ -1,6 +1,7 @@
 import { getLegalActions, isSameAction } from './actions';
 import { buildClaimWindow, drawableRemaining, resolveClaimResponses } from './claims';
 import { isEightFlowersWin } from './hand/winCheck';
+import { firstTurnIntact, hasDiscarded } from './firstTurn';
 import { STANDARD_TW16_CONFIG } from './rules/presets';
 import {
   nextSeat,
@@ -124,6 +125,7 @@ function replaceInitialFlowers(state: RoundState, events: GameEvent[]): boolean 
       }
 
       const replacement = state.wall[state.wallTail--];
+      if (seat === state.dealer && state.lastDrawnTile === flowerTile) state.lastDrawnTile = replacement;
       player.hand.push(replacement);
       events.push({ type: 'tile_drawn', seat, fromTail: true });
     }
@@ -249,7 +251,8 @@ export function createRound(params: CreateRoundParams): TransitionResult {
   for (const p of state.players) {
     p.hand = sortTileIds(p.hand);
   }
-  state.lastDrawnTile = state.players[dealer].hand[state.players[dealer].hand.length - 1] ?? null;
+  // Preserve the actual extra dealer tile (or its flower replacement), not
+  // the highest tile after sorting. Replay and auto-discard share this value.
 
   return { state, events };
 }
@@ -284,6 +287,10 @@ function finalizePendingClaim(state: RoundState, events: GameEvent[]): void {
       loser: window.fromSeat,
       winningTile: window.targetTile,
       isLastTile,
+      earlyWinBySeat: !isRobKong && firstTurnIntact(state)
+        ? Object.fromEntries(resolution.winners.filter(seat => !hasDiscarded(state, seat))
+            .map(seat => [seat, 'human' as const]))
+        : {},
     };
     events.push({
       type: 'claimed_win',
@@ -375,6 +382,9 @@ export function applyAction(prevState: RoundState, action: PlayerAction): Transi
           winningTile,
           isKongDraw: state.lastDrawWasKongReplacement,
           isLastTile,
+          earlyWinBySeat: firstTurnIntact(state) && !hasDiscarded(state, action.seat)
+            ? { [action.seat]: action.seat === state.dealer ? 'heavenly' : 'earthly' }
+            : {},
         };
         events.push({
           type: 'self_win',
@@ -435,7 +445,12 @@ export function applyAction(prevState: RoundState, action: PlayerAction): Transi
         return { state, events };
       }
 
+      case 'declare_ready':
       case 'discard': {
+        if (action.type === 'declare_ready') {
+          player.readyDeclaration = action.seat === state.dealer ? 'heavenly' : 'earthly';
+          events.push({ type: 'ready_declared', seat: action.seat, declaration: player.readyDeclaration });
+        }
         removeTileFromArray(player.hand, action.tile);
         player.discards.push(action.tile);
         state.lastDrawnTile = null;

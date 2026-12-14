@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   sortTileIds,
   tileKindOf,
@@ -6,6 +7,7 @@ import {
   type Seat,
 } from '../../engine';
 import type { CharacterProfile } from '../characters';
+import { rankMatch, type MatchStats } from '../../engine/match';
 import { TileBadge } from './TileBadge';
 
 interface SettlementModalProps {
@@ -15,7 +17,9 @@ interface SettlementModalProps {
   characters: [CharacterProfile, CharacterProfile, CharacterProfile, CharacterProfile];
   seatNames?: [string, string, string, string];
   canAdvance?: boolean;
+  matchStats?: MatchStats;
   onOpenReplay?: () => void;
+  onShareReplay?: () => Promise<string>;
   onNextRound: () => void;
   onLeave: () => void;
 }
@@ -27,7 +31,9 @@ export function SettlementModal({
   characters,
   seatNames,
   canAdvance = true,
+  matchStats,
   onOpenReplay,
+  onShareReplay,
   onNextRound,
   onLeave,
 }: SettlementModalProps) {
@@ -76,7 +82,7 @@ export function SettlementModal({
                       <div>
                         <strong>
                           {displayName(w.winnerSeat)}
-                          {w.winnerSeat === mySeat ? '（你）' : ''}
+                          {!view.spectator && w.winnerSeat === mySeat ? '（你）' : ''}
                         </strong>
                         <small className="winner-quote">
                           「{isSelfDraw ? char.quotes.selfDraw : char.quotes.winDiscard}」
@@ -155,7 +161,7 @@ export function SettlementModal({
                   {char.portraitUrl && <img src={char.portraitUrl} alt={char.name} />}
                   <span>
                     {displayName(seat)}
-                    {seat === mySeat ? ' (你)' : ''}
+                    {!view.spectator && seat === mySeat ? ' (你)' : ''}
                   </span>
                 </div>
                 <span className={delta > 0 ? 'pos' : delta < 0 ? 'neg' : 'neutral'}>
@@ -167,6 +173,25 @@ export function SettlementModal({
           })}
         </div>
 
+        {matchStats && (
+          <section className="match-awards" aria-label="最終排名">
+            <h2>對局完賽 · 最終排名</h2>
+            <div className="match-podium">
+              {rankMatch(scores, matchStats).map(row => (
+                <article key={row.seat} className={`match-rank rank-${row.rank}`}>
+                  <span className="match-rank-number">第 {row.rank} 名</span>
+                  {characters[row.seat].portraitUrl && <img src={characters[row.seat].portraitUrl} alt="" />}
+                  <strong>{displayName(row.seat)}</strong>
+                  <b>{row.score.toLocaleString()}</b>
+                  <small>胡牌率 {row.rounds ? Math.round(row.wins / row.rounds * 100) : 0}%</small>
+                  <small>自摸 {row.selfDraws} · 放槍 {row.dealIns}</small>
+                  <small>最高 {row.maxTai} 台</small>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+        {onShareReplay && <ReplayShare onShare={onShareReplay} />}
         <footer className="settlement-footer">
           <button type="button" className="btn-secondary" onClick={onLeave}>
             返回大廳
@@ -176,15 +201,49 @@ export function SettlementModal({
               觀看本局牌譜
             </button>
           )}
-          {canAdvance ? (
+          {!matchStats && (canAdvance ? (
             <button type="button" className="btn-start" onClick={onNextRound}>
               繼續下一局
             </button>
           ) : (
             <span className="waiting-host-note">等待房主開啟下一局...</span>
-          )}
+          ))}
         </footer>
       </section>
+    </div>
+  );
+}
+
+function ReplayShare({ onShare }: { onShare: () => Promise<string> }) {
+  const [url, setUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  async function copyLink() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const link = url || await onShare();
+      setUrl(link);
+      try {
+        await navigator.clipboard.writeText(link);
+        setMessage('已複製分享連結');
+      } catch {
+        setMessage('請複製下方連結');
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '無法分享牌譜');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="replay-share">
+      <button type="button" className="btn-secondary" disabled={busy} onClick={() => void copyLink()}>
+        {busy ? '建立連結中…' : url ? '複製分享連結' : '分享公開牌譜'}
+      </button>
+      <small>只有已結算的本局會公開；玩家暱稱及房號不會包含於分享內容。</small>
+      {url && <input aria-label="牌譜分享網址" readOnly value={url} onFocus={e => e.currentTarget.select()} />}
+      {message && <small role="status">{message}</small>}
     </div>
   );
 }

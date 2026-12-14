@@ -115,6 +115,11 @@ export function settleRound(state: RoundState): RoundSettlement {
       loserSeat: result.loser,
       isKongDraw: result.isKongDraw,
       isLastTile: result.isLastTile,
+      isHeavenlyWin: result.earlyWinBySeat?.[winnerSeat] === 'heavenly',
+      isEarthlyWin: result.earlyWinBySeat?.[winnerSeat] === 'earthly',
+      isHumanWin: result.earlyWinBySeat?.[winnerSeat] === 'human',
+      isHeavenlyReady: player.readyDeclaration === 'heavenly',
+      isEarthlyReady: player.readyDeclaration === 'earthly',
       config,
     });
 

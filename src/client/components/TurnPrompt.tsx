@@ -32,6 +32,14 @@ export function TurnPrompt({ view, isDealing = false, turnDeadline = null }: Tur
     );
   }
 
+  if (view.spectator) {
+    if (view.phase === 'round_over') return null;
+    return <div className="turn-prompt" role="status">
+      <span>觀戰中 · {['東','南','西','北'][view.turn]}位行動</span>
+      {secondsLeft !== null && <span className="turn-timer">{secondsLeft}s</span>}
+    </div>;
+  }
+
   const mySeat = view.viewerSeat;
   const isHumanSelfTurn = view.phase === 'self_action' && view.turn === mySeat;
   const isHumanClaimTurn =

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BotDifficulty } from '../ai';
+import type { MatchFormat } from '../engine/match';
 import {
   getWaitingTiles,
   REGULAR_KIND_COUNT,
@@ -18,6 +19,7 @@ import type {
   RulePresetKey,
   S2CMessage,
 } from '../shared/protocol';
+import { isStampId, STAMP_DISPLAY_MS, type StampId } from '../shared/stamps';
 import { soundEngine } from './audio/soundEngine';
 import { getCharacterById, type CharacterProfile } from './characters';
 import { saveReplay, type ReplayRecord } from './replay/replayStore';
@@ -160,6 +162,8 @@ export function useOnlineRoom() {
   const [selectedTileId, setSelectedTileId] = useState<TileId | null>(null);
   const [lastDiscard, setLastDiscard] = useState<LastDiscardInfo | null>(null);
   const [activeCallout, setActiveCallout] = useState<CalloutInfo | null>(null);
+  const [stamps, setStamps] = useState<Partial<Record<Seat, StampId>>>({});
+  const stampTimersRef = useRef<Partial<Record<Seat, number>>>({});
   const [isDealing, setIsDealing] = useState(false);
   const [dealEpoch, setDealEpoch] = useState(0);
   const [lastReplay, setLastReplay] = useState<ReplayRecord | null>(null);
@@ -172,6 +176,7 @@ export function useOnlineRoom() {
   const calloutTimerRef = useRef<number | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const manualLeaveRef = useRef<boolean>(false);
+  const heartbeatRef = useRef<number | null>(null);
 
   mySeatRef.current = mySeat;
   roomRef.current = room;
@@ -223,11 +228,18 @@ export function useOnlineRoom() {
   }, []);
 
   const closeSocket = useCallback(() => {
+    for (const timer of Object.values(stampTimersRef.current)) window.clearTimeout(timer);
+    stampTimersRef.current = {};
+    if (heartbeatRef.current !== null) {
+      window.clearInterval(heartbeatRef.current);
+      heartbeatRef.current = null;
+    }
     if (reconnectTimerRef.current !== null) {
       window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
     }
     if (wsRef.current) {
+      wsRef.current.onopen = null;
       wsRef.current.onclose = null;
       wsRef.current.onerror = null;
       wsRef.current.onmessage = null;
@@ -237,25 +249,43 @@ export function useOnlineRoom() {
   }, []);
 
   const connectSocket = useCallback(
-    (roomCode: string, name: string, characterId: string, token?: string) => {
+    (roomCode: string, name: string, characterId: string, token?: string, spectate = false) => {
       closeSocket();
+      setStamps({});
       manualLeaveRef.current = false;
       setError(null);
-      setStatus(token ? 'reconnecting' : 'connecting');
+      setStatus(token || spectate ? 'reconnecting' : 'connecting');
 
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${proto}//${window.location.host}/api/rooms/${roomCode.toUpperCase()}/ws`;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
+      let welcomed = false;
+      let watching = false;
+      let lastHeartbeatTick = Date.now();
+      let pendingPingAt: number | null = null;
       ws.onopen = () => {
-        setStatus('connected');
+        // A sleeping browser has not had a fair chance to probe its socket.
+        heartbeatRef.current = window.setInterval(() => {
+          if (ws.readyState !== WebSocket.OPEN) return;
+          const now = Date.now();
+          if (now - lastHeartbeatTick > 30_000) pendingPingAt = null;
+          lastHeartbeatTick = now;
+          if (pendingPingAt !== null) {
+            if (now - pendingPingAt >= 45_000) ws.close();
+            return;
+          }
+          pendingPingAt = now;
+          ws.send(JSON.stringify({ t: 'ping' } satisfies C2SMessage));
+        }, 15_000);
         ws.send(
           JSON.stringify({
             t: 'join',
             name,
             characterId,
             token,
+            spectate: spectate || undefined,
           } satisfies C2SMessage),
         );
       };
@@ -263,15 +293,37 @@ export function useOnlineRoom() {
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(String(ev.data)) as S2CMessage;
-          if (msg.t === 'welcome') {
+          if (msg.t === 'pong') {
+            pendingPingAt = null;
+          } else if (msg.t === 'welcome') {
+            welcomed = true;
+            setStatus('connected');
+            setError(null);
             setMySeat(msg.seat);
             setRoom(msg.room);
-            writeStoredSession({
-              roomCode: msg.room.roomCode,
-              token: msg.token,
-              name,
-              characterId,
-            });
+            watching = msg.seat === null;
+            if (watching) {
+              if (readStoredSession()?.roomCode === msg.room.roomCode) writeStoredSession(null);
+              setLastReplay(null);
+            } else {
+              writeStoredSession({ roomCode: msg.room.roomCode, token: msg.token, name, characterId });
+            }
+          } else if (msg.t === 'stamp') {
+            if (!welcomed || !Number.isInteger(msg.seat) || msg.seat < 0 || msg.seat > 3 ||
+                !isStampId(msg.stampId)) return;
+            const seat = msg.seat;
+            const timer = stampTimersRef.current[seat];
+            if (timer !== undefined) window.clearTimeout(timer);
+            setStamps(previous => ({ ...previous, [seat]: msg.stampId }));
+            soundEngine.playStamp();
+            stampTimersRef.current[seat] = window.setTimeout(() => {
+              setStamps(previous => {
+                const next = { ...previous };
+                delete next[seat];
+                return next;
+              });
+              delete stampTimersRef.current[seat];
+            }, STAMP_DISPLAY_MS);
           } else if (msg.t === 'room') {
             setRoom(msg.room);
           } else if (msg.t === 'state') {
@@ -280,6 +332,7 @@ export function useOnlineRoom() {
             setPlayerView(msg.view);
             setSettlement(msg.settlement);
             setSelectedTileId(null);
+            setLastDiscard(msg.room.lastDiscard);
 
             if (msg.settlement && msg.replay) {
               const scoresAfter = msg.room.seats.map((s) => s.score) as [
@@ -351,6 +404,16 @@ export function useOnlineRoom() {
               triggerCallout(callout);
             }
           } else if (msg.t === 'error') {
+            if (!welcomed) {
+              // A rejected join is terminal, not a transport outage to retry.
+              closeSocket();
+              if (readStoredSession()?.roomCode === roomCode.toUpperCase()) writeStoredSession(null);
+              setRoom(null);
+              setMySeat(null);
+              setPlayerView(null);
+              setSettlement(null);
+              setStatus('idle');
+            }
             setError(msg.message);
           }
         } catch {
@@ -359,13 +422,25 @@ export function useOnlineRoom() {
       };
 
       ws.onerror = () => {
-        setError('連線至線上房間失敗，請確認已啟動 Cloudflare Worker (npm run dev:cloudflare)');
+        setError(import.meta.env.DEV
+          ? '連線失敗，請確認已啟動本地 Worker（npm run dev:cloudflare）'
+          : '無法連線至對戰伺服器，請檢查網路狀態或稍後再試。');
       };
 
       ws.onclose = () => {
+        setStamps({});
+        for (const timer of Object.values(stampTimersRef.current)) window.clearTimeout(timer);
+        stampTimersRef.current = {};
+        if (heartbeatRef.current !== null) {
+          window.clearInterval(heartbeatRef.current);
+          heartbeatRef.current = null;
+        }
         if (manualLeaveRef.current) return;
         const stored = readStoredSession();
-        if (stored && stored.roomCode === roomCode.toUpperCase()) {
+        if (watching || spectate) {
+          setStatus('reconnecting');
+          reconnectTimerRef.current = window.setTimeout(() => connectSocket(roomCode, name, characterId, undefined, true), 1500);
+        } else if (stored && stored.roomCode === roomCode.toUpperCase()) {
           setStatus('reconnecting');
           reconnectTimerRef.current = window.setTimeout(() => {
             connectSocket(stored.roomCode, stored.name, stored.characterId, stored.token);
@@ -400,7 +475,9 @@ export function useOnlineRoom() {
       try {
         const res = await fetch('/api/rooms', { method: 'POST' });
         if (!res.ok) {
-          throw new Error('建立房間失敗，請確認後端 Worker 正在執行');
+          throw new Error(import.meta.env.DEV
+            ? '建立房間失敗，請確認本地 Worker 正在執行'
+            : '暫時無法建立房間，請稍後再試。');
         }
         const { roomCode } = (await res.json()) as { roomCode: string };
         connectSocket(roomCode, name, characterId);
@@ -441,6 +518,7 @@ export function useOnlineRoom() {
   const leaveRoom = useCallback(() => {
     manualLeaveRef.current = true;
     closeSocket();
+    setStamps({});
     writeStoredSession(null);
     lastRoundNumRef.current = 0;
     setStatus('idle');
@@ -455,6 +533,23 @@ export function useOnlineRoom() {
     setError(null);
   }, [closeSocket]);
 
+  const shareReplay = useCallback(async (): Promise<string> => {
+    const current = roomRef.current;
+    const session = readStoredSession();
+    if (!current || current.phase !== 'round_over' || mySeatRef.current === null ||
+        session?.roomCode !== current.roomCode || !session.token) throw new Error('只有本局玩家可以分享已結算牌譜');
+    const response = await fetch(`/api/rooms/${current.roomCode}/replay?round=${current.roundNumber}`, {
+      method: 'POST', headers: { Authorization: `Bearer ${session.token}` },
+    });
+    const result = await response.json().catch(() => null) as { id?: string; error?: string } | null;
+    if (!response.ok || !result?.id || !/^[a-f0-9]{32}$/.test(result.id)) {
+      throw new Error(result?.error ?? '雲端牌譜暫時無法使用');
+    }
+    const url = new URL(window.location.pathname, window.location.origin);
+    url.searchParams.set('replay', result.id);
+    return url.toString();
+  }, []);
+
   const dispatchAction = useCallback(
     (action: PlayerAction) => {
       soundEngine.unlock();
@@ -467,7 +562,7 @@ export function useOnlineRoom() {
   const tenpaiHints = useMemo(() => {
     const hints = new Map<TileId, WaitHint[]>();
     if (
-      !playerView ||
+      !playerView || playerView.spectator ||
       playerView.phase !== 'self_action' ||
       playerView.turn !== playerView.viewerSeat
     ) {
@@ -520,6 +615,12 @@ export function useOnlineRoom() {
     setSelectedTileId,
     lastDiscard,
     activeCallout,
+    stamps,
+    sendStamp: (stampId: StampId) => {
+      if (status !== 'connected' || mySeat === null || room?.phase !== 'playing' || !isStampId(stampId)) return;
+      soundEngine.unlock();
+      sendMessage({ t: 'stamp', stampId });
+    },
     isDealing,
     dealEpoch,
     lastReplay,
@@ -532,10 +633,11 @@ export function useOnlineRoom() {
     toggleReady: (ready: boolean) => sendMessage({ t: 'ready', ready }),
     updateCharacter: (characterId: string) =>
       sendMessage({ t: 'update_character', characterId }),
-    updateConfig: (rulePreset: RulePresetKey, botDifficulty: BotDifficulty) =>
-      sendMessage({ t: 'update_config', rulePreset, botDifficulty }),
+    updateConfig: (rulePreset: RulePresetKey, botDifficulty: BotDifficulty, matchFormat?: MatchFormat) =>
+      sendMessage({ t: 'update_config', rulePreset, botDifficulty, matchFormat }),
     startMatch: () => sendMessage({ t: 'start_match' }),
     nextRound: () => sendMessage({ t: 'next_round' }),
+    shareReplay,
     dispatchAction,
   };
 }

@@ -1,5 +1,8 @@
 import { drawableRemaining, getClaimOptionsForSeat } from './claims';
 import { canWinHand } from './hand/winCheck';
+import { getWaitingTiles } from './hand/waits';
+import { calculateShanten } from './hand/shanten';
+import { canDeclareFirstTurn } from './firstTurn';
 import type { PlayerAction, RoundState, Seat } from './state';
 import { tileKindOf, type TileId } from './tiles';
 
@@ -30,6 +33,15 @@ export function getLegalActions(state: RoundState, seat: Seat): PlayerAction[] {
 
   if (canWinHand(player.hand, player.melds.length, state.config.allowLigu)) {
     actions.push({ type: 'win_self', seat });
+  }
+
+  // Once declared, the concealed hand is locked. This table rule does not
+  // allow even wait-preserving kongs after declaration.
+  if (player.readyDeclaration) {
+    if (state.lastDrawnTile !== null && player.hand.includes(state.lastDrawnTile)) {
+      actions.push({ type: 'discard', seat, tile: state.lastDrawnTile });
+    }
+    return actions;
   }
 
   if (drawableRemaining(state) > 0) {
@@ -69,8 +81,20 @@ export function getLegalActions(state: RoundState, seat: Seat): PlayerAction[] {
     }
   }
 
+  const mayDeclare = drawableRemaining(state) > 0 && canDeclareFirstTurn(state, seat) &&
+    calculateShanten(player.hand, 0, state.config.allowLigu) <= 0;
+  const readyByKind = new Map<number, boolean>();
   for (let i = 0; i < player.hand.length; i++) {
-    actions.push({ type: 'discard', seat, tile: player.hand[i] });
+    const tile = player.hand[i];
+    actions.push({ type: 'discard', seat, tile });
+    if (!mayDeclare) continue;
+    const kind = tileKindOf(tile);
+    let ready = readyByKind.get(kind);
+    if (ready === undefined) {
+      ready = getWaitingTiles(player.hand.filter(id => id !== tile), 0, state.config.allowLigu).length > 0;
+      readyByKind.set(kind, ready);
+    }
+    if (ready) actions.push({ type: 'declare_ready', seat, tile });
   }
 
   return actions;
@@ -91,6 +115,8 @@ export function isSameAction(a: PlayerAction, b: PlayerAction): boolean {
   switch (a.type) {
     case 'discard':
       return b.type === 'discard' && a.tile === b.tile;
+    case 'declare_ready':
+      return b.type === 'declare_ready' && a.tile === b.tile;
     case 'kong_added':
       return b.type === 'kong_added' && a.tile === b.tile;
     case 'kong_concealed':

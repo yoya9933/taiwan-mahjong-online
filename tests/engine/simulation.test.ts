@@ -57,8 +57,9 @@ function assertTileConservation(state: RoundState): void {
     total++;
   }
 
-  expect(total).toBe(TOTAL_TILE_COUNT);
-  expect(seen.size).toBe(TOTAL_TILE_COUNT);
+  if (total !== TOTAL_TILE_COUNT || seen.size !== TOTAL_TILE_COUNT) {
+    throw new Error(`Tile conservation failed: total=${total}, unique=${seen.size}, seed=${state.rngSeed}`);
+  }
 }
 
 describe('10,000-round simulation and deterministic replay', () => {
@@ -78,6 +79,7 @@ describe('10,000-round simulation and deterministic replay', () => {
         dealer: (r % 4) as Seat,
       });
 
+      assertTileConservation(state);
       let steps = 0;
       while (state.phase !== 'round_over') {
         steps++;
@@ -111,6 +113,7 @@ describe('10,000-round simulation and deterministic replay', () => {
           }
           state = applyAction(state, chosen).state;
         }
+        assertTileConservation(state);
       }
 
       expect(state.result).not.toBeNull();
@@ -126,7 +129,7 @@ describe('10,000-round simulation and deterministic replay', () => {
       stats.exhaustive_draw;
     console.log('10,000-round simulation stats:', stats);
     expect(totalFinished).toBe(10_000);
-  }, 60_000);
+  }, 120_000);
 
   it('replays a round deterministically from seed + actionLog', () => {
     let { state } = createRound({ seed: 'replay-check-seed', dealer: 2 });

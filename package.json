@@ -1,6 +1,6 @@
 {
   "name": "taiwan-mahjong-online",
-  "version": "0.1.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,7 +11,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "dev:cloudflare": "npm run build && wrangler dev --local --port 8787",
-    "deploy:cloudflare": "npm run build && wrangler deploy"
+    "deploy:cloudflare": "npm test && npm run build && wrangler deploy"
   },
   "dependencies": {
     "pixi.js": "^8.6.0",

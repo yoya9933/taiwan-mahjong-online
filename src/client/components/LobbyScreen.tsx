@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { BotDifficulty } from '../../ai';
+import { MATCH_FORMATS, type MatchFormat } from '../../engine/match';
 import { soundEngine } from '../audio/soundEngine';
 import { CHARACTERS, getCharacterById } from '../characters';
 import type { MatchSettings, RulePresetKey } from '../useSinglePlayerGame';
@@ -7,6 +8,7 @@ import type { MatchSettings, RulePresetKey } from '../useSinglePlayerGame';
 interface LobbyScreenProps {
   initialSettings: MatchSettings;
   onlineError?: string | null;
+  replayNotice?: string | null;
   onlineStatus?: 'idle' | 'connecting' | 'connected' | 'reconnecting';
   onStartMatch: (settings: MatchSettings) => void;
   onCreateOnlineRoom: (name: string, characterId: string) => void;
@@ -17,7 +19,7 @@ interface LobbyScreenProps {
 const DIFFICULTIES: Array<{ key: BotDifficulty; label: string; desc: string }> = [
   { key: 'easy', label: '簡單', desc: '輕鬆休閒 · 熟悉牌型' },
   { key: 'normal', label: '普通', desc: '向聽＋有效進張最佳化' },
-  { key: 'hard', label: '困難', desc: '安全牌防守＋大牌路線' },
+  { key: 'hard', label: '困難', desc: '後期風險與牌型偏好' },
 ];
 
 const PRESETS: Array<{ key: RulePresetKey; label: string; desc: string }> = [
@@ -29,6 +31,7 @@ const PRESETS: Array<{ key: RulePresetKey; label: string; desc: string }> = [
 export function LobbyScreen({
   initialSettings,
   onlineError,
+  replayNotice,
   onlineStatus = 'idle',
   onStartMatch,
   onCreateOnlineRoom,
@@ -36,9 +39,12 @@ export function LobbyScreen({
   onOpenReplayList,
 }: LobbyScreenProps) {
   const [mode, setMode] = useState<'single' | 'online'>('single');
+  const isPages = window.location.hostname.endsWith('.github.io');
+  const onlineUrl = 'https://taiwan-mahjong-online.sean8411.workers.dev/';
   const [playerCharacterId, setPlayerCharacterId] = useState(initialSettings.playerCharacterId);
   const [difficulty, setDifficulty] = useState<BotDifficulty>(initialSettings.difficulty);
   const [rulePreset, setRulePreset] = useState<RulePresetKey>(initialSettings.rulePreset);
+  const [matchFormat, setMatchFormat] = useState<MatchFormat>(initialSettings.matchFormat ?? 'free');
   const [nickname, setNickname] = useState('玩家');
   const [roomCodeInput, setRoomCodeInput] = useState('');
 
@@ -46,17 +52,22 @@ export function LobbyScreen({
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('room');
-    if (code && code.trim().length === 6) {
+    if (code && /^[A-Za-z0-9]{6}$/.test(code.trim())) {
+      if (isPages) {
+        window.location.replace(onlineUrl + '?room=' + encodeURIComponent(code.trim().toUpperCase()));
+        return;
+      }
       setRoomCodeInput(code.trim().toUpperCase());
       setMode('online');
     }
-  }, []);
+  }, [isPages, onlineUrl]);
 
   const activeChar = getCharacterById(playerCharacterId);
   const isBusy = onlineStatus === 'connecting' || onlineStatus === 'reconnecting';
 
   return (
     <main className="lobby-shell">
+      {replayNotice && <div className="shared-replay-notice" role="status">{replayNotice}</div>}
       <div className="lobby-ambient-glow" aria-hidden="true" />
       <section className="lobby-showcase-layout">
         {/* Left: Anime Character Hero Stage */}
@@ -121,9 +132,9 @@ export function LobbyScreen({
                 role="tab"
                 aria-selected={mode === 'online'}
                 className={`mode-tab ${mode === 'online' ? 'is-active' : ''}`}
-                onClick={() => setMode('online')}
+                onClick={() => { if (isPages) window.location.assign(onlineUrl); else setMode('online'); }}
               >
-                線上多人開房
+                {isPages ? '前往多人對戰網站 ↗' : '線上多人開房'}
               </button>
             </div>
           </header>
@@ -213,6 +224,12 @@ export function LobbyScreen({
                 </div>
               </div>
 
+              <label className="match-format-select">
+                <span>對局賽制</span>
+                <select value={matchFormat} onChange={e => setMatchFormat(e.target.value as MatchFormat)}>
+                  {Object.entries(MATCH_FORMATS).map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+                </select>
+              </label>
               <footer className="lobby-footer">
                 {onOpenReplayList && (
                   <button
@@ -229,7 +246,7 @@ export function LobbyScreen({
                   onClick={() => {
                     soundEngine.unlock();
                     soundEngine.playTileSelect();
-                    onStartMatch({ playerCharacterId, difficulty, rulePreset });
+                    onStartMatch({ playerCharacterId, difficulty, rulePreset, matchFormat });
                   }}
                 >
                   <span>開桌對局</span>
