@@ -215,11 +215,11 @@ export class RoomController {
         info.connected = false;
       }
       this.ensureConnectedHost();
-      this.broadcastRoom();
       // Do not reset another player's countdown on unrelated disconnects.
       if (this.data.phase === 'playing' && this.findAutomatedPendingSeat() !== null && this.data.botDueAt === null) {
         this.scheduleNextTick();
       }
+      this.broadcastRoom();
     }
   }
 

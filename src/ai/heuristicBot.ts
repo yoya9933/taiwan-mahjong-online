@@ -90,6 +90,7 @@ function discardPriorityScore(
   view: PlayerView,
   handCounts: readonly number[],
   difficulty: BotDifficulty,
+  seen: readonly number[],
 ): number {
   // Lower shanten is overwhelmingly best; higher ukeire is second
   let score = -shanten * 10000 + ukeire * 100;
@@ -109,8 +110,7 @@ function discardPriorityScore(
     // In a late, distant hand, prefer honors with more copies publicly accounted for.
     // This is a modest heuristic, not a calibrated deal-in probability.
     if (view.remainingTiles < 24 && shanten >= 2 && isHonor(kind)) {
-      const publicCounts = visibleTileCounts(view);
-      score += Math.max(0, publicCounts[kind] - 1) * 45;
+      score += Math.max(0, seen[kind] - 1) * 45;
     }
 
     // Suit concentration bonus (nudge away from breaking dominant suit when tied)
@@ -152,7 +152,7 @@ function chooseBestDiscard(
       const shanten = calculateShantenFromCounts(handCounts, openMeldCount, allowLigu);
       const ukeire = computeUkeire(handCounts, openMeldCount, shanten, seen, allowLigu);
       handCounts[kind]++;
-      score = discardPriorityScore(kind, shanten, ukeire, view, handCounts, difficulty);
+      score = discardPriorityScore(kind, shanten, ukeire, view, handCounts, difficulty, seen);
       testedKinds.set(kind, score);
     }
     if (score > bestScore) {

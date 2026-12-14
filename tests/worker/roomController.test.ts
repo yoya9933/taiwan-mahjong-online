@@ -199,6 +199,21 @@ describe('RoomController (M4 Online Multiplayer)', () => {
     expect(h.getLastState('c1-new')?.view.viewerSeat).toBe(0);
   });
 
+  it('keeps another player’s countdown unchanged on an unrelated reconnect', () => {
+    const h = createHarness();
+    const join = { t: 'join', name: 'Player', characterId: 'lin-qinghe' } as const;
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('b', join);
+    h.controller.handleMessage('b', { t: 'ready', ready: true });
+    h.controller.handleMessage('a', { t: 'start_match' });
+    const deadline = h.controller.getSnapshot().turnDeadline;
+    expect(deadline).not.toBeNull();
+    const token = h.getLastWelcome('b')!.token;
+    h.controller.handleDisconnect('b');
+    h.controller.handleMessage('b-new', { ...join, token });
+    expect(h.controller.getSnapshot().turnDeadline).toBe(deadline);
+  });
+
   it('auto-plays timeouts and completes a full round to zero-sum settlement + next_round', () => {
     const h = createHarness('FULL01');
 

@@ -69,8 +69,12 @@ function solveSuit(
   suitCounts[idx] = saved;
 }
 
-function getSuitBestTatsu(counts: readonly number[], offset: number): number[] {
-  const best = [-1, -1, -1, -1, -1, -1];
+// Identical nine-kind patterns recur across discard and draw candidates.
+// Bound memory independently of the number of rounds or players.
+const suitCache = new Map<string, number[]>();
+const MAX_SUIT_CACHE = 8192;
+
+function getSuitBestTatsu(counts: readonly number[], offset: number): readonly number[] {
   const slice = [
     counts[offset],
     counts[offset + 1],
@@ -82,7 +86,13 @@ function getSuitBestTatsu(counts: readonly number[], offset: number): number[] {
     counts[offset + 7],
     counts[offset + 8],
   ];
+  const key = slice.join(',');
+  const cached = suitCache.get(key);
+  if (cached) return cached;
+  const best = [-1, -1, -1, -1, -1, -1];
   solveSuit(slice, 0, 0, 0, best);
+  if (suitCache.size >= MAX_SUIT_CACHE) suitCache.clear();
+  suitCache.set(key, best);
   return best;
 }
 
@@ -151,7 +161,11 @@ export function calculateShantenFromCounts(
   allowLigu = false,
 ): number {
   const requiredMelds = TOTAL_MELDS_TW16 - openMeldCount;
-  if (requiredMelds <= 0) return -1;
+  if (requiredMelds < 0) return 99;
+  if (requiredMelds === 0) {
+    if (countsInput.some(count => count >= 2)) return -1;
+    return countsInput.some(count => count > 0) ? 0 : 1;
+  }
 
   const counts = countsInput.slice();
   let best = bestValueWithoutPair(counts, requiredMelds);
