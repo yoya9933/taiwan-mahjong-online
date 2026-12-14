@@ -135,7 +135,7 @@ taiwan-mahjong-online/
 
 ### 環境需求
 
-- **Node.js** 20+
+- **Node.js** 22.19+
 - **npm** 10+
 
 ### 安裝與啟動
@@ -197,3 +197,7 @@ npm run deploy:cloudflare
 - [AI 棋力評估與後續研究方向](docs/ai-evaluation.md)
 
 首頁美術圖為設計概念，不是實機截圖；GitHub Pages 為單人試玩版，完整多人對戰需部署 Cloudflare Worker。
+
+### 線上閒置與手機版面回歸
+
+CI 使用本機 Wrangler 與真實 WebSocket 驗證等待室閒置 32 秒後開局、真人思考 12 秒後出牌，以及座位視角隔離；不以心跳掩蓋休眠問題。手機窄版採雙列手牌及獨立頂部資訊區，測試 320–1280px 的手牌幾何邊界；實機觸控仍須驗收。GitHub Pages 的多人入口導向 Workers 正式站。

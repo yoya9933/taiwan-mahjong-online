@@ -117,7 +117,8 @@ export class RoomDO extends DurableObject {
       const ctrl = await this.ensureController();
       this.sockets.set(clientId, ws);
       ctrl.handleMessage(clientId, parsed);
-      await this.persist();
+      // Heartbeats have no game-state side effects.
+      if (parsed.t !== 'ping') await this.persist();
     } catch {
       try {
         ws.send(

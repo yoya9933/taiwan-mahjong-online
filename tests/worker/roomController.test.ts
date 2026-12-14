@@ -302,3 +302,18 @@ describe('room security regression tests', () => {
     expect(h.getLastState('b')!.view.players[0].melds[0].tiles).toEqual([null, null, null, null]);
   });
 });
+
+it('restores a human deadline when a disconnected player rejoins before auto-play', () => {
+  const h = createHarness();
+  const join = { t: 'join', name: 'Host', characterId: 'lin-qinghe' } as const;
+  h.controller.handleMessage('a', join);
+  const token = h.getLastWelcome('a')!.token;
+  h.controller.handleMessage('a', { t: 'start_match' });
+  h.controller.handleDisconnect('a');
+  expect(h.controller.exportState().botDueAt).not.toBeNull();
+  h.controller.handleMessage('a-new', { ...join, token });
+  expect(h.controller.exportState().botDueAt).toBeNull();
+  expect(h.controller.getSnapshot().turnDeadline).toBeGreaterThan(h.getNow());
+  expect(h.advanceToAlarm()).toBe(true);
+  expect(h.controller.exportState().seq).toBeGreaterThan(1);
+});

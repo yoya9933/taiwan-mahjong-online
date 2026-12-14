@@ -246,6 +246,10 @@ export class RoomController {
       this.data.botDueAt = null;
       const acted = this.stepAutomatedSeat();
       if (acted) return;
+      // A disconnected player may have rejoined before the auto-play alarm fired.
+      this.scheduleNextTick();
+      this.broadcastGameState([]);
+      return;
     }
 
     // 2. Enforce human turn / claim timeout
@@ -280,6 +284,9 @@ export class RoomController {
         existing.connected = true;
         this.clientToSeat.set(clientId, existing.seat);
         this.ensureConnectedHost();
+        if (this.data.phase === 'playing' && this.data.botDueAt !== null && this.findAutomatedPendingSeat() === null) {
+          this.scheduleNextTick();
+        }
         this.adapter.send(clientId, {
           t: 'welcome',
           token: existing.token!,
@@ -287,7 +294,7 @@ export class RoomController {
           room: this.getSnapshot(),
         });
         if (this.data.roundState) {
-          this.sendGameState(clientId, existing.seat, []);
+          this.broadcastGameState([]);
         }
         this.broadcastRoom();
         return;

@@ -10,6 +10,6 @@
    - Hand size = 16 tiles (17 tiles when winning: 5 melds + 1 pair, `requiredMelds = 5 - openMeldCount`).
    - Reserved wall = 16 tiles (8 stacks) by default.
 3. **Anti-cheat Perspective Projection**:
-   - `RoomDO` holds authoritative `RoundState`; clients only receive `projectViewForSeat(state, seat)`. Never leak `wall`, `rngSeed`, or other players' concealed hand/kong `TileId`s before `round_over`.
+   - `RoomDO` holds authoritative `RoundState`; clients only receive seat-projected state and `projectEventsForSeat(events, seat)`. Reconnect and live broadcasts must use the same projection. Regression tests must cover serialized packets, idle WebSocket hibernation and reconnect before auto-play. Never leak `wall`, `rngSeed`, or other players' concealed hand/kong `TileId`s before `round_over`.
 4. **Frontend & Visual Style**:
    - React + PixiJS 2.5D table, 100% original Japanese-anime-inspired visual assets (no copyrighted third-party assets or logos).

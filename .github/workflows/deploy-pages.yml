@@ -26,7 +26,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -40,6 +40,14 @@ jobs:
 
       - name: Build for GitHub Pages
         run: npx vite build --base=/taiwan-mahjong-online/
+
+      - name: Workers WebSocket idle and turn regression
+        timeout-minutes: 4
+        run: |
+          npx wrangler dev --local --ip 127.0.0.1 --port 8787 > /tmp/mahjong-worker.log 2>&1 &
+          worker_pid=$!
+          trap 'kill "$worker_pid" 2>/dev/null || true; cat /tmp/mahjong-worker.log' EXIT
+          node tests/e2e/worker-idle.mjs
 
       - name: Setup Pages
         if: github.event_name != 'pull_request'
