@@ -7,6 +7,7 @@ interface TestHarness {
   controller: RoomController;
   messages: Map<string, S2CMessage[]>;
   getNow: () => number;
+  advanceTime: (ms: number) => void;
   advanceToAlarm: () => boolean;
   getLastState: (clientId: string) => Extract<S2CMessage, { t: 'state' }> | undefined;
   getLastWelcome: (clientId: string) => Extract<S2CMessage, { t: 'welcome' }> | undefined;
@@ -48,6 +49,7 @@ function createHarness(roomCode = 'AB12CD'): TestHarness {
     controller,
     messages,
     getNow: () => nowMs,
+    advanceTime: (ms) => { nowMs += ms; },
     advanceToAlarm() {
       if (nextAlarmMs === null) return false;
       nowMs = Math.max(nowMs, nextAlarmMs);
@@ -331,4 +333,78 @@ it('restores a human deadline when a disconnected player rejoins before auto-pla
   expect(h.controller.getSnapshot().turnDeadline).toBeGreaterThan(h.getNow());
   expect(h.advanceToAlarm()).toBe(true);
   expect(h.controller.exportState().seq).toBeGreaterThan(1);
+});
+
+
+describe('table stamp authorization and throttling', () => {
+  const join = { t: 'join', name: 'Player', characterId: 'lin-qinghe' } as const;
+  const stamp = { t: 'stamp', stampId: 'nice' } as const;
+  const sent = (h: TestHarness, id: string) => (h.messages.get(id) ?? []).filter(m => m.t === 'stamp');
+
+  function playingRoom() {
+    const h = createHarness();
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('b', join);
+    h.controller.handleMessage('b', { t: 'ready', ready: true });
+    h.controller.handleMessage('a', { t: 'start_match' });
+    return h;
+  }
+
+  it('ignores unjoined senders and waiting-room stamps', () => {
+    const h = createHarness();
+    h.controller.handleMessage('a', join);
+    h.controller.handleMessage('a', stamp);
+    h.controller.handleMessage('unjoined', stamp);
+    expect(sent(h, 'a')).toEqual([]);
+    expect(h.controller.exportState().lastStampAt).toBeUndefined();
+  });
+
+  it('broadcasts only public fixed-phrase packets without altering play or timers', () => {
+    const h = playingRoom();
+    const before = structuredClone(h.controller.exportState());
+    h.controller.handleMessage('unjoined', stamp);
+    h.controller.handleMessage('b', stamp);
+    const expected = [{ t: 'stamp', seat: 1, stampId: 'nice' }];
+    expect(sent(h, 'a')).toEqual(expected);
+    expect(sent(h, 'b')).toEqual(expected);
+    expect(sent(h, 'unjoined')).toEqual([]);
+    const { lastStampAt, ...after } = h.controller.exportState();
+    expect(after).toEqual(before);
+    expect(lastStampAt?.[1]).toBe(h.getNow());
+  });
+
+  it('limits each seat independently and preserves the cooldown across reconnect', () => {
+    const h = playingRoom();
+    const token = h.getLastWelcome('b')!.token;
+    h.controller.handleMessage('b', stamp);
+    h.controller.handleMessage('b', stamp);
+    h.controller.handleMessage('a', stamp);
+    expect(sent(h, 'a')).toHaveLength(2);
+    h.controller.handleDisconnect('b');
+    h.controller.handleMessage('b-new', { ...join, token });
+    h.controller.handleMessage('b-new', stamp);
+    expect(sent(h, 'a')).toHaveLength(2);
+    h.advanceTime(2499);
+    h.controller.handleMessage('b-new', stamp);
+    expect(sent(h, 'a')).toHaveLength(2);
+    h.advanceTime(1);
+    h.controller.handleMessage('b-new', stamp);
+    expect(sent(h, 'a')).toHaveLength(3);
+  });
+
+  it('restores the seat cooldown after Durable Object hibernation', () => {
+    const h = playingRoom();
+    h.controller.handleMessage('a', stamp);
+    const received: S2CMessage[] = [];
+    const restored = new RoomController('AB12CD', {
+      send: (_id, msg) => received.push(msg),
+      scheduleAlarm() {}, now: h.getNow,
+      randomToken: () => 'unused-token', randomSeed: () => 'unused-seed',
+    }, structuredClone(h.controller.exportState()), new Set(['a', 'b']));
+    restored.handleMessage('a', stamp);
+    expect(received).toHaveLength(0);
+    h.advanceTime(2500);
+    restored.handleMessage('a', stamp);
+    expect(received.filter(m => m.t === 'stamp')).toHaveLength(2);
+  });
 });

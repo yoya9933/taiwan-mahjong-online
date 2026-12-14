@@ -305,6 +305,11 @@ export const soundEngine = {
     });
   },
 
+  playStamp(): void {
+    playTone(880, 0.065, { type: 'sine', gain: 0.065 });
+    playTone(1174.66, 0.1, { type: 'sine', gain: 0.055, delaySec: 0.045 });
+  },
+
   playYourTurn(): void {
     playTone(784, 0.11, { type: 'sine', gain: 0.085 });
     playTone(1174.66, 0.18, { type: 'sine', gain: 0.095, delaySec: 0.08 });

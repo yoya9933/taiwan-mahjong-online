@@ -18,6 +18,7 @@ import type {
   RulePresetKey,
   S2CMessage,
 } from '../shared/protocol';
+import { isStampId, STAMP_DISPLAY_MS, type StampId } from '../shared/stamps';
 import { soundEngine } from './audio/soundEngine';
 import { getCharacterById, type CharacterProfile } from './characters';
 import { saveReplay, type ReplayRecord } from './replay/replayStore';
@@ -160,6 +161,8 @@ export function useOnlineRoom() {
   const [selectedTileId, setSelectedTileId] = useState<TileId | null>(null);
   const [lastDiscard, setLastDiscard] = useState<LastDiscardInfo | null>(null);
   const [activeCallout, setActiveCallout] = useState<CalloutInfo | null>(null);
+  const [stamps, setStamps] = useState<Partial<Record<Seat, StampId>>>({});
+  const stampTimersRef = useRef<Partial<Record<Seat, number>>>({});
   const [isDealing, setIsDealing] = useState(false);
   const [dealEpoch, setDealEpoch] = useState(0);
   const [lastReplay, setLastReplay] = useState<ReplayRecord | null>(null);
@@ -224,6 +227,8 @@ export function useOnlineRoom() {
   }, []);
 
   const closeSocket = useCallback(() => {
+    for (const timer of Object.values(stampTimersRef.current)) window.clearTimeout(timer);
+    stampTimersRef.current = {};
     if (heartbeatRef.current !== null) {
       window.clearInterval(heartbeatRef.current);
       heartbeatRef.current = null;
@@ -245,6 +250,7 @@ export function useOnlineRoom() {
   const connectSocket = useCallback(
     (roomCode: string, name: string, characterId: string, token?: string) => {
       closeSocket();
+      setStamps({});
       manualLeaveRef.current = false;
       setError(null);
       setStatus(token ? 'reconnecting' : 'connecting');
@@ -298,6 +304,22 @@ export function useOnlineRoom() {
               name,
               characterId,
             });
+          } else if (msg.t === 'stamp') {
+            if (!welcomed || !Number.isInteger(msg.seat) || msg.seat < 0 || msg.seat > 3 ||
+                !isStampId(msg.stampId)) return;
+            const seat = msg.seat;
+            const timer = stampTimersRef.current[seat];
+            if (timer !== undefined) window.clearTimeout(timer);
+            setStamps(previous => ({ ...previous, [seat]: msg.stampId }));
+            soundEngine.playStamp();
+            stampTimersRef.current[seat] = window.setTimeout(() => {
+              setStamps(previous => {
+                const next = { ...previous };
+                delete next[seat];
+                return next;
+              });
+              delete stampTimersRef.current[seat];
+            }, STAMP_DISPLAY_MS);
           } else if (msg.t === 'room') {
             setRoom(msg.room);
           } else if (msg.t === 'state') {
@@ -400,6 +422,9 @@ export function useOnlineRoom() {
       };
 
       ws.onclose = () => {
+        setStamps({});
+        for (const timer of Object.values(stampTimersRef.current)) window.clearTimeout(timer);
+        stampTimersRef.current = {};
         if (heartbeatRef.current !== null) {
           window.clearInterval(heartbeatRef.current);
           heartbeatRef.current = null;
@@ -482,6 +507,7 @@ export function useOnlineRoom() {
   const leaveRoom = useCallback(() => {
     manualLeaveRef.current = true;
     closeSocket();
+    setStamps({});
     writeStoredSession(null);
     lastRoundNumRef.current = 0;
     setStatus('idle');
@@ -561,6 +587,12 @@ export function useOnlineRoom() {
     setSelectedTileId,
     lastDiscard,
     activeCallout,
+    stamps,
+    sendStamp: (stampId: StampId) => {
+      if (status !== 'connected' || room?.phase !== 'playing' || !isStampId(stampId)) return;
+      soundEngine.unlock();
+      sendMessage({ t: 'stamp', stampId });
+    },
     isDealing,
     dealEpoch,
     lastReplay,

@@ -1,6 +1,8 @@
 import { tileKindOf, type MeldKind, type PlayerView, type Seat } from '../../engine';
 import type { CharacterProfile } from '../characters';
 import { TileBadge } from './TileBadge';
+import { STAMPS, type StampId } from '../../shared/stamps';
+import { StampMenu } from './StampMenu';
 
 interface SeatHudProps {
   view: PlayerView;
@@ -14,6 +16,8 @@ interface SeatHudProps {
   onToggleSfx: () => void;
   onToggleVoice: () => void;
   onLeave: () => void;
+  stamps?: Partial<Record<Seat, StampId>>;
+  onSendStamp?: (stampId: StampId) => void;
 }
 
 const WIND_LABELS = ['東', '南', '西', '北'] as const;
@@ -49,6 +53,8 @@ export function SeatHud({
   voiceEnabled,
   onToggleSfx,
   onToggleVoice,
+  stamps,
+  onSendStamp,
   onLeave,
 }: SeatHudProps) {
   const mySeat = view.viewerSeat;
@@ -96,6 +102,7 @@ export function SeatHud({
           >
             {voiceEnabled ? '🗣️ 語音' : '🗣️ 關'}
           </button>
+          {onSendStamp && <StampMenu onSend={onSendStamp} />}
           <button type="button" className="btn-exit" onClick={onLeave}>
             大廳
           </button>
@@ -110,6 +117,7 @@ export function SeatHud({
         const isTurn = view.turn === seat && view.phase !== 'round_over';
         const isDealer = view.dealer === seat;
         const displayName = seatNames?.[seat] || char.name;
+        const stamp = stamps?.[seat];
         const showHudMeldDock = seat !== mySeat && (p.melds.length > 0 || p.flowers.length > 0);
 
         return (
@@ -144,6 +152,13 @@ export function SeatHud({
                 {WIND_LABELS[seatWind]}
               </span>
             </div>
+
+            {stamp && (
+              <div className="seat-stamp-bubble" role="status" style={{ borderColor: char.secondaryColor }}>
+                {char.portraitUrl && <img src={char.portraitUrl} alt="" />}
+                <span><span className="stamp-sr-only">{displayName}：</span>{STAMPS[stamp]}</span>
+              </div>
+            )}
 
             {showHudMeldDock && (
               <div className="seat-melds-dock" aria-label={`${displayName} 副露與花牌`}>

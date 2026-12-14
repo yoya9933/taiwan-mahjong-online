@@ -1,5 +1,6 @@
 import type { C2SMessage } from '../src/shared/protocol';
 import { TOTAL_TILE_COUNT } from '../src/engine/tiles';
+import { isStampId } from '../src/shared/stamps';
 
 export const MAX_MESSAGE_BYTES = 4096;
 type RecordValue = Record<string, unknown>;
@@ -80,6 +81,9 @@ export function parseClientMessage(raw: string): C2SMessage | null {
       break;
     case 'ready':
       valid = onlyKeys(value, 't', 'ready') && typeof value.ready === 'boolean';
+      break;
+    case 'stamp':
+      valid = onlyKeys(value, 't', 'stampId') && isStampId(value.stampId);
       break;
     case 'start_match':
     case 'next_round':
