@@ -1,9 +1,22 @@
-import { DurableObject } from 'cloudflare:workers';
+﻿import { DurableObject } from 'cloudflare:workers';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ROOM_TTL_MS = 6 * 60 * 60 * 1000;
 
 // Numeric timestamps are legacy allocations whose DO name was the public code.
 type Rooms = Record<string, number | { createdAt: number; objectName: string }>;
+
+function pruneExpiredRooms(rooms: Rooms, now: number): boolean {
+  let pruned = false;
+  for (const [code, allocation] of Object.entries(rooms)) {
+    const createdAt = typeof allocation === 'number' ? allocation : allocation.createdAt;
+    if (now - createdAt > ROOM_TTL_MS) {
+      delete rooms[code];
+      pruned = true;
+    }
+  }
+  return pruned;
+}
 
 function generateRoomCode(): string {
   const bytes = new Uint8Array(6);
@@ -22,19 +35,13 @@ export class LobbyDO extends DurableObject {
     if (request.method === 'POST' && url.pathname === '/allocate') {
       const existing = (await this.ctx.storage.get<Rooms>('rooms')) ?? {};
       const now = Date.now();
-      // Prune rooms older than 6 hours
-      for (const [code, allocation] of Object.entries(existing)) {
-        const createdAt = typeof allocation === 'number' ? allocation : allocation.createdAt;
-        if (now - createdAt > 6 * 3600 * 1000) {
-          delete existing[code];
-        }
-      }
+      pruneExpiredRooms(existing, now);
 
       let code = generateRoomCode();
       for (let attempts = 0; attempts < 10 && existing[code]; attempts++) {
         code = generateRoomCode();
       }
-      if (existing[code]) return Response.json({ error: '房號分配失敗' }, { status: 503 });
+      if (existing[code]) return Response.json({ error: '?輯???憭望?' }, { status: 503 });
       // A recycled invitation code must never re-open a previous table.
       const objectName = crypto.randomUUID();
       existing[code] = { createdAt: now, objectName };
@@ -46,6 +53,9 @@ export class LobbyDO extends DurableObject {
     if (request.method === 'GET' && url.pathname.startsWith('/exists/')) {
       const code = url.pathname.slice('/exists/'.length).toUpperCase();
       const existing = (await this.ctx.storage.get<Rooms>('rooms')) ?? {};
+      if (pruneExpiredRooms(existing, Date.now())) {
+        await this.ctx.storage.put('rooms', existing);
+      }
       const allocation = existing[code];
       return Response.json({
         exists: Boolean(allocation),

@@ -10,19 +10,21 @@ vi.mock('cloudflare:workers', () => ({
   },
 }));
 
-function storageHarness() {
+function storageHarness(initialSockets: WebSocket[] | null = null) {
   const data = new Map<string, unknown>();
   const sent: S2CMessage[] = [];
   const ws = { send: (s: string) => { sent.push(JSON.parse(s)); } } as WebSocket;
+  const sockets = initialSockets ?? [ws];
   const storage = {
     get: async (key: string) => structuredClone(data.get(key)),
-    put: async (key: string, value: unknown) => { data.set(key, structuredClone(value)); },
+    put: vi.fn(async (key: string, value: unknown) => { data.set(key, structuredClone(value)); }),
+    delete: vi.fn(async (key: string) => { data.delete(key); }),
     setAlarm: vi.fn(async (_at: number) => {}),
     deleteAlarm: vi.fn(async () => {}),
   };
   const ctx = {
     storage,
-    getWebSockets: () => [ws],
+    getWebSockets: () => sockets,
     getTags: () => ['client'],
   } as unknown as DurableObjectState;
   return { ctx, data, storage, ws, sent };
@@ -81,5 +83,35 @@ describe('Durable Object adapters', () => {
     } finally {
       random.mockRestore();
     }
+  });
+
+  it('prunes expired room codes on lookup instead of reporting stale existence', async () => {
+    const { ctx, data, storage } = storageHarness();
+    const lobby = new LobbyDO(ctx, {});
+    data.set('rooms', { AAAAAA: Date.now() - 6 * 60 * 60 * 1000 - 1 });
+    const res = await lobby.fetch(new Request('https://lobby/exists/AAAAAA'));
+    expect(await res.json()).toEqual({ exists: false });
+    expect(data.get('rooms')).toEqual({});
+    expect(storage.put).toHaveBeenCalled();
+  });
+
+  it('schedules and clears idle alarms when a room has no sockets', async () => {
+    const { ctx, data, storage } = storageHarness([]);
+    const room = new RoomDO(ctx, {});
+    await room.fetch(new Request('https://room/init?code=IDLE1', { method: 'POST' }));
+    const stored = data.get('room_data') as PersistedRoomData & { lastActivityAt: number };
+    expect(storage.setAlarm).toHaveBeenCalledExactlyOnceWith(
+      stored.lastActivityAt + 6 * 60 * 60 * 1000,
+    );
+
+    data.set('room_data', {
+      ...stored,
+      lastActivityAt: Date.now() - 6 * 60 * 60 * 1000 - 1,
+    });
+    storage.setAlarm.mockClear();
+    const wake = new RoomDO(ctx, {});
+    await wake.alarm();
+    expect(data.has('room_data')).toBe(false);
+    expect(storage.deleteAlarm).toHaveBeenCalledOnce();
   });
 });
