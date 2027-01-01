@@ -5,6 +5,7 @@ import { ActionBar } from './components/ActionBar';
 import { AutoPlayDock } from './components/AutoPlayDock';
 import { CalloutBanner } from './components/CalloutBanner';
 import { LobbyScreen } from './components/LobbyScreen';
+import { ReconnectBanner } from './components/ReconnectBanner';
 import { SeatHud } from './components/SeatHud';
 import { SettlementModal } from './components/SettlementModal';
 import { TenpaiHintBar } from './components/TenpaiHintBar';
@@ -220,6 +221,8 @@ export function App() {
         room={online.room}
         mySeat={online.mySeat}
         error={online.error}
+        reconnectExhausted={online.reconnectExhausted}
+        onManualReconnect={online.manualReconnect}
         onSit={online.sit}
         onToggleReady={online.toggleReady}
         onUpdateConfig={online.updateConfig}
@@ -367,6 +370,12 @@ export function App() {
           seatNames={activeSeatNames}
           onComplete={() => setFinishedWinAnimKey(winAnimKey)}
         />
+      )}
+
+      {isOnlinePlaying && online.reconnectExhausted && (
+        <div className="table-reconnect-overlay">
+          <ReconnectBanner onReconnect={online.manualReconnect} />
+        </div>
       )}
 
       {activeSettlement && !isPlayingWinAnim && (

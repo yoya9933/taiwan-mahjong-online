@@ -7,6 +7,8 @@ import {
   isFatalJoinErrorCode,
   parseStoredSession,
   reconnectDelayMs,
+  resolveManualReconnectSession,
+  shouldResetReconnectAttemptsOnMessage,
 } from '../../src/client/onlineConnection';
 
 describe('online connection recovery helpers', () => {
@@ -153,6 +155,76 @@ describe('online connection recovery helpers', () => {
         stored,
       }),
     ).toEqual({ kind: 'exhausted' });
+  });
+
+  it('resets reconnect attempts when a waiting room joins via welcome or room messages', () => {
+    expect(
+      shouldResetReconnectAttemptsOnMessage({
+        t: 'welcome',
+        room: { phase: 'waiting' },
+      }),
+    ).toBe(true);
+    expect(
+      shouldResetReconnectAttemptsOnMessage({
+        t: 'room',
+        room: { phase: 'waiting' },
+      }),
+    ).toBe(true);
+    expect(
+      shouldResetReconnectAttemptsOnMessage({
+        t: 'room',
+        room: { phase: 'playing' },
+      }),
+    ).toBe(false);
+    expect(
+      shouldResetReconnectAttemptsOnMessage({
+        t: 'room',
+        room: { phase: 'round_over' },
+      }),
+    ).toBe(false);
+    expect(
+      shouldResetReconnectAttemptsOnMessage({
+        t: 'welcome',
+        room: { phase: 'playing' },
+      }),
+    ).toBe(false);
+    expect(shouldResetReconnectAttemptsOnMessage({ t: 'state' })).toBe(true);
+    expect(shouldResetReconnectAttemptsOnMessage({ t: 'pong' })).toBe(false);
+    expect(shouldResetReconnectAttemptsOnMessage({ t: 'error' })).toBe(false);
+  });
+
+  it('keeps the stored player token for manual recovery after retries are exhausted', () => {
+    const stored = parseStoredSession(
+      JSON.stringify({
+        roomCode: 'abc123',
+        token: 'player-token-42',
+        name: '玩家',
+        characterId: 'lin-qinghe',
+      }),
+    );
+    expect(stored).not.toBeNull();
+
+    expect(
+      decideReconnect({
+        attempt: RECONNECT_MAX_ATTEMPTS,
+        manualLeave: false,
+        roomCode: 'ABC123',
+        stored,
+      }),
+    ).toEqual({ kind: 'exhausted' });
+
+    const retained = resolveManualReconnectSession(stored, 'abc123');
+    expect(retained).toEqual({
+      roomCode: 'ABC123',
+      token: 'player-token-42',
+      name: '玩家',
+      characterId: 'lin-qinghe',
+    });
+    expect(retained?.token).toBe('player-token-42');
+
+    expect(resolveManualReconnectSession(null, 'ABC123')).toBeNull();
+    expect(resolveManualReconnectSession(stored, 'OTHER1')).toBeNull();
+    expect(resolveManualReconnectSession(stored, '')).toBeNull();
   });
 
   it('classifies fatal join errors', () => {

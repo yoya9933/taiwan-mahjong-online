@@ -1,3 +1,5 @@
+import type { RoomSnapshot, S2CMessage } from '../shared/protocol';
+
 export interface StoredSession {
   roomCode: string;
   token: string;
@@ -83,4 +85,22 @@ export function decideReconnect(params: {
     delayMs: reconnectDelayMs(attempt),
     nextAttempt: attempt + 1,
   };
+}
+
+export function shouldResetReconnectAttemptsOnMessage(message: {
+  t: S2CMessage['t'];
+  room?: { phase: RoomSnapshot['phase'] };
+}): boolean {
+  if (message.t === 'state') return true;
+  return (message.t === 'welcome' || message.t === 'room') && message.room?.phase === 'waiting';
+}
+
+export function resolveManualReconnectSession(
+  stored: StoredSession | null,
+  expectedRoomCode: string,
+): StoredSession | null {
+  if (!stored) return null;
+  const expected = expectedRoomCode.trim().toUpperCase();
+  if (!expected || stored.roomCode.trim().toUpperCase() !== expected) return null;
+  return stored;
 }

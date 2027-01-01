@@ -21,6 +21,8 @@ import {
   decideReconnect,
   isFatalJoinErrorCode,
   parseStoredSession,
+  resolveManualReconnectSession,
+  shouldResetReconnectAttemptsOnMessage,
   type StoredSession,
 } from './onlineConnection';
 import { saveReplay, type ReplayRecord } from './replay/replayStore';
@@ -130,6 +132,7 @@ function deriveCallout(
 export function useOnlineRoom() {
   const [status, setStatus] = useState<'idle' | 'connecting' | 'connected' | 'reconnecting'>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [reconnectExhausted, setReconnectExhausted] = useState(false);
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [mySeat, setMySeat] = useState<Seat | null>(null);
   const [playerView, setPlayerView] = useState<PlayerView | null>(null);
@@ -224,6 +227,7 @@ export function useOnlineRoom() {
       closeSocket();
       manualLeaveRef.current = false;
       setError(null);
+      setReconnectExhausted(false);
       setStatus(token ? 'reconnecting' : 'connecting');
 
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -248,8 +252,13 @@ export function useOnlineRoom() {
         if (wsRef.current !== ws) return;
         try {
           const msg = JSON.parse(String(ev.data)) as S2CMessage;
+          if (shouldResetReconnectAttemptsOnMessage(msg)) {
+            reconnectAttemptRef.current = 0;
+          }
           if (msg.t === 'welcome') {
             joinedRef.current = true;
+            setReconnectExhausted(false);
+            setError(null);
             setMySeat(msg.seat);
             setRoom(msg.room);
             writeStoredSession({
@@ -263,7 +272,8 @@ export function useOnlineRoom() {
           } else if (msg.t === 'state') {
             joinedRef.current = true;
             stateReadyRef.current = true;
-            reconnectAttemptRef.current = 0;
+            setReconnectExhausted(false);
+            setError(null);
             seqRef.current = msg.seq;
             setRoom(msg.room);
             setPlayerView(msg.view);
@@ -340,6 +350,7 @@ export function useOnlineRoom() {
               clearCalloutTimer();
               writeStoredSession(null);
               reconnectAttemptRef.current = 0;
+              setReconnectExhausted(false);
               lastRoundNumRef.current = 0;
               setActiveCallout(null);
               setIsDealing(false);
@@ -395,7 +406,15 @@ export function useOnlineRoom() {
         } else {
           if (decision.kind === 'exhausted') {
             reconnectAttemptRef.current = 0;
-            setError('連線多次失敗，請確認網路狀態後重新加入房間');
+            const retained = resolveManualReconnectSession(readStoredSession(), roomCode);
+            setReconnectExhausted(Boolean(retained));
+            setError(
+              retained
+                ? '網路連線已中斷，已保留你的座位與重連憑證；請確認網路恢復後點擊「重新連線」'
+                : '連線多次失敗，請確認網路狀態後重新加入房間',
+            );
+          } else {
+            setReconnectExhausted(false);
           }
           setStatus('idle');
         }
@@ -403,6 +422,18 @@ export function useOnlineRoom() {
     },
     [closeSocket, triggerCallout, clearCalloutTimer],
   );
+
+  const manualReconnect = useCallback(() => {
+    const stored = resolveManualReconnectSession(readStoredSession(), room?.roomCode ?? '');
+    if (!stored) {
+      setReconnectExhausted(false);
+      setError('找不到可恢復的連線憑證，請重新加入房間');
+      return;
+    }
+    reconnectAttemptRef.current = 0;
+    setReconnectExhausted(false);
+    connectSocket(stored.roomCode, stored.name, stored.characterId, stored.token);
+  }, [connectSocket, room?.roomCode]);
 
   // Fallback timer so dealing animation never stays stuck
   useEffect(() => {
@@ -498,6 +529,7 @@ export function useOnlineRoom() {
     setLastDiscard(null);
     setIsDealing(false);
     setError(null);
+    setReconnectExhausted(false);
   }, [closeSocket, clearCalloutTimer]);
 
   const dispatchAction = useCallback(
@@ -525,6 +557,7 @@ export function useOnlineRoom() {
   return {
     status,
     error,
+    reconnectExhausted,
     room,
     mySeat,
     scores,
@@ -543,6 +576,7 @@ export function useOnlineRoom() {
     createRoom,
     joinRoom,
     leaveRoom,
+    manualReconnect,
     sit: (seat: Seat) => sendMessage({ t: 'sit', seat }),
     toggleReady: (ready: boolean) => sendMessage({ t: 'ready', ready }),
     updateCharacter: (characterId: string) =>

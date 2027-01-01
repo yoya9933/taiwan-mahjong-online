@@ -1426,6 +1426,82 @@ body,
   font-weight: 600;
 }
 
+.table-reconnect-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(4, 10, 18, 0.58);
+  backdrop-filter: blur(3px);
+  pointer-events: none;
+}
+
+.table-reconnect-overlay .reconnect-banner {
+  width: min(560px, 100%);
+  pointer-events: auto;
+}
+
+.reconnect-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(253, 224, 71, 0.8);
+  background: rgba(17, 28, 40, 0.97);
+  color: var(--ivory);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+}
+
+.reconnect-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.reconnect-banner strong {
+  color: #fde047;
+  font-size: 0.96rem;
+  font-weight: 800;
+}
+
+.reconnect-banner p {
+  margin: 0;
+  color: rgba(246, 242, 233, 0.88);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.btn-reconnect {
+  padding: 10px 22px;
+  border: 1.5px solid #fde047;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(253, 224, 71, 0.24), rgba(217, 119, 6, 0.42));
+  color: #fff7d6;
+  font: inherit;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn-reconnect:hover {
+  transform: translateY(-1px);
+  background: linear-gradient(135deg, rgba(253, 224, 71, 0.4), rgba(217, 119, 6, 0.62));
+  box-shadow: 0 8px 22px rgba(253, 224, 71, 0.3);
+}
+
+.btn-reconnect:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
+}
+
 .online-field {
   display: flex;
   flex-direction: column;
@@ -2727,5 +2803,16 @@ body,
   .autoplay-pill {
     padding: 4px 9px;
     font-size: 0.7rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .reconnect-banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .btn-reconnect {
+    width: 100%;
   }
 }
