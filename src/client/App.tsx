@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { tileKindOf, type TileId } from '../engine';
 import { bgmEngine } from './audio/bgmEngine';
 import { ActionBar } from './components/ActionBar';
 import { AutoPlayDock } from './components/AutoPlayDock';
 import { CalloutBanner } from './components/CalloutBanner';
 import { LobbyScreen } from './components/LobbyScreen';
-import { ReplayListModal } from './components/ReplayListModal';
-import { ReplayViewer } from './components/ReplayViewer';
+import { isAnyModalOpen } from './components/modalLayer';
+import { ReconnectBanner } from './components/ReconnectBanner';
 import { SeatHud } from './components/SeatHud';
 import { SettlementModal } from './components/SettlementModal';
 import { TenpaiHintBar } from './components/TenpaiHintBar';
@@ -14,9 +14,27 @@ import { TurnPrompt } from './components/TurnPrompt';
 import { WaitingRoom } from './components/WaitingRoom';
 import { WinCelebrationOverlay } from './components/WinCelebrationOverlay';
 import type { ReplayRecord } from './replay/replayStore';
-import { MahjongTableCanvas } from './table/MahjongTableCanvas';
+import { handleTableShortcutKey } from './tableShortcuts';
 import { useOnlineRoom } from './useOnlineRoom';
 import { useSinglePlayerGame } from './useSinglePlayerGame';
+
+const LazyReplayListModal = lazy(() =>
+  import('./components/ReplayListModal').then((module) => ({
+    default: module.ReplayListModal,
+  })),
+);
+
+const LazyReplayViewer = lazy(() =>
+  import('./components/ReplayViewer').then((module) => ({
+    default: module.ReplayViewer,
+  })),
+);
+
+const LazyMahjongTableCanvas = lazy(() =>
+  import('./table/MahjongTableCanvas').then((module) => ({
+    default: module.MahjongTableCanvas,
+  })),
+);
 
 export function App() {
   const single = useSinglePlayerGame();
@@ -117,56 +135,29 @@ export function App() {
     if (!isInActiveTable || !activeView || activeIsDealing) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-
-      if (e.key === 'm' || e.key === 'M') {
-        single.toggleSfx();
-        return;
-      }
-      if (e.key === 'b' || e.key === 'B') {
-        single.toggleBgm();
-        return;
-      }
-
-      const mySeat = activeView.viewerSeat;
-
-      if (activeView.phase === 'claim_window') {
-        if (e.key === 'Escape' || e.key === ' ') {
-          const passAct = activeView.legalActions.find((a) => a.type === 'pass');
-          if (passAct) {
-            e.preventDefault();
-            activeDispatch(passAct);
-          }
-        }
-        return;
-      }
-
-      if (activeView.phase === 'self_action' && activeView.turn === mySeat) {
-        const hand = activeView.hand;
-        if (hand.length === 0) return;
-
-        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-          e.preventDefault();
-          const curIdx =
-            activeSelectedTileId !== null ? hand.indexOf(activeSelectedTileId) : -1;
-          const nextIdx =
-            curIdx === -1
-              ? e.key === 'ArrowLeft'
-                ? hand.length - 1
-                : 0
-              : (curIdx + (e.key === 'ArrowRight' ? 1 : -1) + hand.length) % hand.length;
-          setActiveSelectedTileId(hand[nextIdx]);
-        } else if (e.key === 'Enter' || e.key === ' ') {
-          if (activeSelectedTileId !== null && hand.includes(activeSelectedTileId)) {
-            e.preventDefault();
-            setHoveredTileId(null);
-            activeDispatch({ type: 'discard', seat: mySeat, tile: activeSelectedTileId });
-          }
-        } else if (e.key === 'Escape') {
-          setActiveSelectedTileId(null);
-        }
-      }
+      handleTableShortcutKey(
+        {
+          key: e.key,
+          target: e.target as HTMLElement | null,
+          preventDefault: () => e.preventDefault(),
+        },
+        {
+          anyModalOpen: isAnyModalOpen(),
+          view: {
+            viewerSeat: activeView.viewerSeat,
+            phase: activeView.phase,
+            turn: activeView.turn,
+            hand: activeView.hand,
+            legalActions: activeView.legalActions,
+          },
+          selectedTileId: activeSelectedTileId,
+          toggleSfx: single.toggleSfx,
+          toggleBgm: single.toggleBgm,
+          dispatch: activeDispatch,
+          setSelectedTileId: setActiveSelectedTileId,
+          setHoveredTileId,
+        },
+      );
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -183,7 +174,19 @@ export function App() {
 
   // 0. Interactive Replay Playback Mode
   if (activeReplay) {
-    return <ReplayViewer record={activeReplay} onClose={() => setActiveReplay(null)} />;
+    return (
+      <Suspense
+        fallback={
+          <main className="lobby-shell">
+            <section className="waiting-room-panel">
+              <p>正在載入牌譜回放…</p>
+            </section>
+          </main>
+        }
+      >
+        <LazyReplayViewer record={activeReplay} onClose={() => setActiveReplay(null)} />
+      </Suspense>
+    );
   }
 
   // 1. Online Waiting Room
@@ -193,6 +196,8 @@ export function App() {
         room={online.room}
         mySeat={online.mySeat}
         error={online.error}
+        reconnectExhausted={online.reconnectExhausted}
+        onManualReconnect={online.manualReconnect}
         onSit={online.sit}
         onToggleReady={online.toggleReady}
         onUpdateConfig={online.updateConfig}
@@ -216,13 +221,15 @@ export function App() {
           onOpenReplayList={() => setShowReplayList(true)}
         />
         {showReplayList && (
-          <ReplayListModal
-            onSelectReplay={(rec) => {
-              setShowReplayList(false);
-              setActiveReplay(rec);
-            }}
-            onClose={() => setShowReplayList(false)}
-          />
+          <Suspense fallback={null}>
+            <LazyReplayListModal
+              onSelectReplay={(rec) => {
+                setShowReplayList(false);
+                setActiveReplay(rec);
+              }}
+              onClose={() => setShowReplayList(false)}
+            />
+          </Suspense>
         )}
       </>
     );
@@ -257,33 +264,35 @@ export function App() {
 
   return (
     <div className="table-viewport">
-      <MahjongTableCanvas
-        view={view}
-        selectedTileId={activeSelectedTileId}
-        highlightKind={highlightKind}
-        lastDiscard={activeLastDiscard}
-        isDealing={activeIsDealing}
-        dealEpoch={activeDealEpoch}
-        onDealComplete={activeFinishDealing}
-        tenpaiHints={activeTenpaiHints}
-        onSelectTile={(id) => {
-          if (activeIsDealing) return;
-          setActiveSelectedTileId((prev) => (prev === id ? null : id));
-        }}
-        onHoverTile={(id) => {
-          if (activeIsDealing) return;
-          setHoveredTileId(id);
-        }}
-        onDiscardTile={(id) => {
-          if (activeIsDealing) return;
-          setHoveredTileId(null);
-          activeDispatch({
-            type: 'discard',
-            seat: view.viewerSeat,
-            tile: id,
-          });
-        }}
-      />
+      <Suspense fallback={null}>
+        <LazyMahjongTableCanvas
+          view={view}
+          selectedTileId={activeSelectedTileId}
+          highlightKind={highlightKind}
+          lastDiscard={activeLastDiscard}
+          isDealing={activeIsDealing}
+          dealEpoch={activeDealEpoch}
+          onDealComplete={activeFinishDealing}
+          tenpaiHints={activeTenpaiHints}
+          onSelectTile={(id) => {
+            if (activeIsDealing) return;
+            setActiveSelectedTileId((prev) => (prev === id ? null : id));
+          }}
+          onHoverTile={(id) => {
+            if (activeIsDealing) return;
+            setHoveredTileId(id);
+          }}
+          onDiscardTile={(id) => {
+            if (activeIsDealing) return;
+            setHoveredTileId(null);
+            activeDispatch({
+              type: 'discard',
+              seat: view.viewerSeat,
+              tile: id,
+            });
+          }}
+        />
+      </Suspense>
 
       <SeatHud
         view={view}
@@ -350,6 +359,10 @@ export function App() {
           onNextRound={activeNextRound}
           onLeave={activeLeave}
         />
+      )}
+
+      {isOnlinePlaying && online.reconnectExhausted && (
+        <ReconnectBanner onReconnect={online.manualReconnect} onLeave={online.leaveRoom} />
       )}
     </div>
   );

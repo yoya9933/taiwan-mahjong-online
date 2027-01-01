@@ -5,6 +5,8 @@ import {
   calculateShanten,
   createRound,
   projectViewForSeat,
+  type PlayerAction,
+  type PlayerView,
   type Seat,
   type TileId,
   type TileKind,
@@ -53,6 +55,47 @@ describe('shanten calculator and heuristic AI', () => {
       expect(action.seat).toBe(0);
       expect(dt).toBeLessThan(20);
     }
+  });
+
+  it('all difficulties fall back safely when self_action has no discard actions', () => {
+    const { state } = createRound({ seed: 'ai-empty-discard-guard', dealer: 0 });
+    const base = projectViewForSeat(state, 0);
+    const fallbackAction: PlayerAction = { type: 'pass', seat: 0 };
+    const view: PlayerView = {
+      ...base,
+      phase: 'self_action',
+      turn: 0,
+      legalActions: [fallbackAction],
+    };
+
+    for (const difficulty of ['easy', 'normal', 'hard'] as const) {
+      const bot = createHeuristicBot(difficulty, 9);
+      expect(bot.chooseAction(view)).toEqual(fallbackAction);
+    }
+  });
+
+  it('easy AI considers exposed kongs in claim windows instead of always passing', () => {
+    const { state } = createRound({ seed: 'ai-easy-kong-claim', dealer: 0 });
+    const base = projectViewForSeat(state, 0);
+    const kongAction: PlayerAction = { type: 'kong_exposed', seat: 0, tiles: [0, 1, 2] };
+    const passAction: PlayerAction = { type: 'pass', seat: 0 };
+    const view: PlayerView = {
+      ...base,
+      phase: 'claim_window',
+      turn: 1,
+      legalActions: [kongAction, passAction],
+    };
+
+    let choseKong = false;
+    for (let seed = 1; seed <= 100; seed++) {
+      const action = createHeuristicBot('easy', seed).chooseAction(view);
+      expect(['kong_exposed', 'pass']).toContain(action.type);
+      if (action.type === 'kong_exposed') {
+        choseKong = true;
+        break;
+      }
+    }
+    expect(choseKong).toBe(true);
   });
 
   it('normal AI clearly outperforms easy AI across a 60-round benchmark', () => {

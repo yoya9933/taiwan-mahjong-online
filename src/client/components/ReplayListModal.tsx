@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  buildReplayTimeline,
   deleteReplay,
   listReplays,
   parseReplayJson,
@@ -7,6 +8,7 @@ import {
   summarizeReplayResult,
   type ReplayRecord,
 } from '../replay/replayStore';
+import { ModalShell } from './ModalShell';
 
 interface ReplayListModalProps {
   onSelectReplay: (record: ReplayRecord) => void;
@@ -18,10 +20,12 @@ export function ReplayListModal({ onSelectReplay, onClose }: ReplayListModalProp
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ReplayRecord | null>(null);
 
   const handleImport = () => {
     try {
       const rec = parseReplayJson(importText);
+      buildReplayTimeline(rec);
       const next = saveReplay(rec);
       setReplays(next);
       setImportText('');
@@ -32,18 +36,29 @@ export function ReplayListModal({ onSelectReplay, onClose }: ReplayListModalProp
     }
   };
 
+  const handleConfirmDelete = () => {
+    if (!deleteTarget) return;
+    setReplays(deleteReplay(deleteTarget.id));
+    setDeleteTarget(null);
+  };
+
   return (
-    <div className="modal-backdrop">
-      <section className="settlement-modal replay-list-modal">
+    <>
+      <ModalShell
+        labelledBy="replay-list-title"
+        className="settlement-modal replay-list-modal"
+        onClose={onClose}
+      >
         <header className="settlement-header">
           <span className="badge">決定性牌譜重播系統</span>
-          <h2>歷史牌譜紀錄（近 30 局）</h2>
+          <h2 id="replay-list-title">歷史牌譜紀錄（近 30 局）</h2>
         </header>
 
         <div className="replay-list-toolbar">
           <button
             type="button"
             className="btn-secondary"
+            aria-expanded={importOpen}
             onClick={() => setImportOpen((v) => !v)}
           >
             {importOpen ? '取消匯入' : '匯入牌譜 JSON'}
@@ -54,6 +69,7 @@ export function ReplayListModal({ onSelectReplay, onClose }: ReplayListModalProp
           <div className="replay-import-box">
             <textarea
               rows={4}
+              aria-label="牌譜 JSON 內容"
               value={importText}
               onChange={(e) => setImportText(e.target.value)}
               placeholder="貼上牌譜 JSON 內容..."
@@ -94,7 +110,7 @@ export function ReplayListModal({ onSelectReplay, onClose }: ReplayListModalProp
                   <button
                     type="button"
                     className="btn-secondary"
-                    onClick={() => setReplays(deleteReplay(r.id))}
+                    onClick={() => setDeleteTarget(r)}
                   >
                     刪除
                   </button>
@@ -109,7 +125,41 @@ export function ReplayListModal({ onSelectReplay, onClose }: ReplayListModalProp
             關閉
           </button>
         </footer>
-      </section>
-    </div>
+      </ModalShell>
+
+      {deleteTarget && (
+        <ModalShell
+          labelledBy="replay-delete-title"
+          className="settlement-modal confirm-modal"
+          backdropClassName="modal-backdrop modal-backdrop-nested"
+          onClose={() => setDeleteTarget(null)}
+        >
+          <header className="settlement-header confirm-modal-header">
+            <span className="badge">刪除牌譜</span>
+            <h2 id="replay-delete-title">確定要刪除這份牌譜嗎？</h2>
+          </header>
+          <p className="confirm-modal-message">
+            {deleteTarget.mode === 'online'
+              ? `線上房 ${deleteTarget.roomCode ?? ''}`
+              : '單機對戰'}{' '}
+            · 第 {deleteTarget.roundNumber} 局
+            <br />
+            刪除後將無法復原。
+          </p>
+          <footer className="settlement-footer confirm-modal-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setDeleteTarget(null)}
+            >
+              取消
+            </button>
+            <button type="button" className="btn-start btn-danger" onClick={handleConfirmDelete}>
+              確認刪除
+            </button>
+          </footer>
+        </ModalShell>
+      )}
+    </>
   );
 }

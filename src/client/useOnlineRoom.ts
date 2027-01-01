@@ -17,22 +17,23 @@ import type {
 import { computeTenpaiHints } from './tenpaiHints';
 import { soundEngine } from './audio/soundEngine';
 import { getCharacterById, type CharacterProfile } from './characters';
+import {
+  createStoredSession,
+  decideReconnect,
+  isFatalJoinErrorCode,
+  parseStoredSession,
+  resolveManualReconnectSession,
+  shouldResetReconnectAttemptsOnMessage,
+  type StoredSession,
+} from './onlineConnection';
 import { saveReplay, type ReplayRecord } from './replay/replayStore';
 import type { CalloutInfo, LastDiscardInfo } from './useSinglePlayerGame';
 
 const SESSION_KEY = 'twmj_online_session';
 
-interface StoredSession {
-  roomCode: string;
-  token: string;
-  name: string;
-  characterId: string;
-}
-
 function readStoredSession(): StoredSession | null {
   try {
-    const raw = window.sessionStorage.getItem(SESSION_KEY);
-    return raw ? (JSON.parse(raw) as StoredSession) : null;
+    return parseStoredSession(window.sessionStorage.getItem(SESSION_KEY));
   } catch {
     return null;
   }
@@ -132,6 +133,7 @@ function deriveCallout(
 export function useOnlineRoom() {
   const [status, setStatus] = useState<'idle' | 'connecting' | 'connected' | 'reconnecting'>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [reconnectExhausted, setReconnectExhausted] = useState(false);
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [mySeat, setMySeat] = useState<Seat | null>(null);
   const [playerView, setPlayerView] = useState<PlayerView | null>(null);
@@ -149,6 +151,9 @@ export function useOnlineRoom() {
   const lastRoundNumRef = useRef<number>(0);
   const calloutTimerRef = useRef<number | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
+  const reconnectAttemptRef = useRef<number>(0);
+  const joinedRef = useRef<boolean>(false);
+  const stateReadyRef = useRef<boolean>(false);
   const manualLeaveRef = useRef<boolean>(false);
 
   const seatCharacters = useMemo((): [
@@ -192,6 +197,7 @@ export function useOnlineRoom() {
   }, [clearCalloutTimer]);
 
   const sendMessage = useCallback((msg: C2SMessage) => {
+    if (!joinedRef.current) return;
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(msg));
@@ -201,6 +207,8 @@ export function useOnlineRoom() {
   const closeSocket = useCallback(() => {
     requestRef.current?.abort();
     requestRef.current = null;
+    joinedRef.current = false;
+    stateReadyRef.current = false;
     if (reconnectTimerRef.current !== null) {
       window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
@@ -220,6 +228,7 @@ export function useOnlineRoom() {
       closeSocket();
       manualLeaveRef.current = false;
       setError(null);
+      setReconnectExhausted(false);
       setStatus(token ? 'reconnecting' : 'connecting');
 
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -228,6 +237,7 @@ export function useOnlineRoom() {
       wsRef.current = ws;
 
       ws.onopen = () => {
+        if (wsRef.current !== ws) return;
         setStatus('connected');
         ws.send(
           JSON.stringify({
@@ -240,20 +250,33 @@ export function useOnlineRoom() {
       };
 
       ws.onmessage = (ev) => {
+        if (wsRef.current !== ws) return;
         try {
           const msg = JSON.parse(String(ev.data)) as S2CMessage;
+          if (shouldResetReconnectAttemptsOnMessage(msg)) {
+            reconnectAttemptRef.current = 0;
+          }
           if (msg.t === 'welcome') {
+            joinedRef.current = true;
+            setReconnectExhausted(false);
+            setError(null);
             setMySeat(msg.seat);
             setRoom(msg.room);
-            writeStoredSession({
-              roomCode: msg.room.roomCode,
-              token: msg.token,
-              name,
-              characterId,
-            });
+            writeStoredSession(
+              createStoredSession({
+                roomCode: msg.room.roomCode,
+                token: msg.token,
+                name,
+                characterId,
+              }),
+            );
           } else if (msg.t === 'room') {
             setRoom(msg.room);
           } else if (msg.t === 'state') {
+            joinedRef.current = true;
+            stateReadyRef.current = true;
+            setReconnectExhausted(false);
+            setError(null);
             seqRef.current = msg.seq;
             setRoom(msg.room);
             setPlayerView(msg.view);
@@ -325,9 +348,12 @@ export function useOnlineRoom() {
               triggerCallout(callout);
             }
           } else if (msg.t === 'error') {
-            if (['ROOM_IN_PROGRESS', 'ROOM_FULL', 'SESSION_REPLACED'].includes(msg.code)) {
+            if (isFatalJoinErrorCode(msg.code)) {
               closeSocket();
               clearCalloutTimer();
+              writeStoredSession(null);
+              reconnectAttemptRef.current = 0;
+              setReconnectExhausted(false);
               lastRoundNumRef.current = 0;
               setActiveCallout(null);
               setIsDealing(false);
@@ -335,6 +361,10 @@ export function useOnlineRoom() {
               setStatus('idle');
               setRoom(null);
               setPlayerView(null);
+              setSettlement(null);
+              setSelectedTileId(null);
+              setLastDiscard(null);
+              setLastReplay(null);
             }
             setError(msg.message);
           }
@@ -344,24 +374,69 @@ export function useOnlineRoom() {
       };
 
       ws.onerror = () => {
+        if (wsRef.current !== ws) return;
         setError('連線至線上房間失敗，請確認已啟動 Cloudflare Worker (npm run dev:cloudflare)');
       };
 
       ws.onclose = () => {
-        if (manualLeaveRef.current) return;
+        if (wsRef.current !== ws) return;
+        wsRef.current = null;
+        joinedRef.current = false;
+        stateReadyRef.current = false;
         const stored = readStoredSession();
-        if (stored && stored.roomCode === roomCode.toUpperCase()) {
+        const decision = decideReconnect({
+          attempt: reconnectAttemptRef.current,
+          manualLeave: manualLeaveRef.current,
+          roomCode,
+          stored,
+        });
+        if (decision.kind === 'retry' && stored) {
+          reconnectAttemptRef.current = decision.nextAttempt;
           setStatus('reconnecting');
+          if (reconnectTimerRef.current !== null) {
+            window.clearTimeout(reconnectTimerRef.current);
+          }
           reconnectTimerRef.current = window.setTimeout(() => {
-            connectSocket(stored.roomCode, stored.name, stored.characterId, stored.token);
-          }, 1500);
+            reconnectTimerRef.current = null;
+            if (manualLeaveRef.current) return;
+            const latest = readStoredSession();
+            if (!latest || latest.roomCode !== stored.roomCode) {
+              setStatus('idle');
+              return;
+            }
+            connectSocket(latest.roomCode, latest.name, latest.characterId, latest.token);
+          }, decision.delayMs);
         } else {
+          if (decision.kind === 'exhausted') {
+            reconnectAttemptRef.current = 0;
+            const retained = resolveManualReconnectSession(readStoredSession(), roomCode);
+            setReconnectExhausted(Boolean(retained));
+            setError(
+              retained
+                ? '網路連線已中斷，已保留你的座位與重連憑證；請確認網路恢復後點擊「重新連線」'
+                : '連線多次失敗，請確認網路狀態後重新加入房間',
+            );
+          } else {
+            setReconnectExhausted(false);
+          }
           setStatus('idle');
         }
       };
     },
     [closeSocket, triggerCallout, clearCalloutTimer],
   );
+
+  const manualReconnect = useCallback(() => {
+    const stored = resolveManualReconnectSession(readStoredSession(), room?.roomCode ?? '');
+    if (!stored) {
+      setReconnectExhausted(false);
+      setError('找不到可恢復的連線憑證，請重新加入房間');
+      return;
+    }
+    reconnectAttemptRef.current = 0;
+    setReconnectExhausted(false);
+    connectSocket(stored.roomCode, stored.name, stored.characterId, stored.token);
+  }, [connectSocket, room?.roomCode]);
 
   // Fallback timer so dealing animation never stays stuck
   useEffect(() => {
@@ -383,6 +458,8 @@ export function useOnlineRoom() {
       soundEngine.unlock();
       setError(null);
       setStatus('connecting');
+      reconnectAttemptRef.current = 0;
+      seqRef.current = 0;
       closeSocket();
       const request = new AbortController();
       requestRef.current = request;
@@ -413,6 +490,8 @@ export function useOnlineRoom() {
       }
       setError(null);
       setStatus('connecting');
+      reconnectAttemptRef.current = 0;
+      seqRef.current = 0;
       closeSocket();
       const request = new AbortController();
       requestRef.current = request;
@@ -440,6 +519,8 @@ export function useOnlineRoom() {
     clearCalloutTimer();
     setLastReplay(null);
     writeStoredSession(null);
+    reconnectAttemptRef.current = 0;
+    seqRef.current = 0;
     lastRoundNumRef.current = 0;
     setStatus('idle');
     setRoom(null);
@@ -451,10 +532,12 @@ export function useOnlineRoom() {
     setLastDiscard(null);
     setIsDealing(false);
     setError(null);
+    setReconnectExhausted(false);
   }, [closeSocket, clearCalloutTimer]);
 
   const dispatchAction = useCallback(
     (action: PlayerAction) => {
+      if (!joinedRef.current || !stateReadyRef.current) return;
       soundEngine.unlock();
       sendMessage({ t: 'action', seq: seqRef.current, action });
       setSelectedTileId(null);
@@ -477,6 +560,7 @@ export function useOnlineRoom() {
   return {
     status,
     error,
+    reconnectExhausted,
     room,
     mySeat,
     scores,
@@ -495,6 +579,7 @@ export function useOnlineRoom() {
     createRoom,
     joinRoom,
     leaveRoom,
+    manualReconnect,
     sit: (seat: Seat) => sendMessage({ t: 'sit', seat }),
     toggleReady: (ready: boolean) => sendMessage({ t: 'ready', ready }),
     updateCharacter: (characterId: string) =>

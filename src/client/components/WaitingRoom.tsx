@@ -3,11 +3,14 @@ import type { BotDifficulty } from '../../ai';
 import type { Seat } from '../../engine';
 import type { RoomSnapshot, RulePresetKey } from '../../shared/protocol';
 import { getCharacterById } from '../characters';
+import { ReconnectBanner } from './ReconnectBanner';
 
 interface WaitingRoomProps {
   room: RoomSnapshot;
   mySeat: Seat | null;
   error: string | null;
+  reconnectExhausted?: boolean;
+  onManualReconnect?: () => void;
   onSit: (seat: Seat) => void;
   onToggleReady: (ready: boolean) => void;
   onUpdateConfig: (rulePreset: RulePresetKey, botDifficulty: BotDifficulty) => void;
@@ -21,6 +24,8 @@ export function WaitingRoom({
   room,
   mySeat,
   error,
+  reconnectExhausted = false,
+  onManualReconnect,
   onSit,
   onToggleReady,
   onUpdateConfig,
@@ -62,6 +67,9 @@ export function WaitingRoom({
         </header>
 
         {error && <div className="error-banner">{error}</div>}
+        {reconnectExhausted && onManualReconnect && (
+          <ReconnectBanner onReconnect={onManualReconnect} onLeave={onLeave} />
+        )}
 
         <div className="waiting-seats-grid">
           {room.seats.map((s) => {

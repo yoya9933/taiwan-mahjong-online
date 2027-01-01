@@ -6,6 +6,7 @@ import {
   type Seat,
 } from '../../engine';
 import type { CharacterProfile } from '../characters';
+import { ModalShell } from './ModalShell';
 import { TileBadge } from './TileBadge';
 
 interface SettlementModalProps {
@@ -37,11 +38,14 @@ export function SettlementModal({
   const displayName = (seat: Seat) => seatNames?.[seat] || characters[seat].name;
 
   return (
-    <div className="modal-backdrop">
-      <section className="settlement-modal">
+    <ModalShell
+      labelledBy="settlement-title"
+      className="settlement-modal"
+      onClose={onLeave}
+    >
         <header className="settlement-header">
           <span className="badge">{isDraw ? '荒牌流局' : '對局結算'}</span>
-          <h2>
+          <h2 id="settlement-title">
             {isDraw
               ? '流局 · 剩餘 16 張海底保留牌'
               : settlement.winners.map((w) => `${displayName(w.winnerSeat)} 胡牌！`).join(' ／ ')}
@@ -184,7 +188,6 @@ export function SettlementModal({
             <span className="waiting-host-note">等待房主開啟下一局...</span>
           )}
         </footer>
-      </section>
-    </div>
+    </ModalShell>
   );
 }
