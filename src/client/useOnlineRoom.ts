@@ -1,16 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BotDifficulty } from '../ai';
 import {
-  getWaitingTiles,
-  REGULAR_KIND_COUNT,
-  tileKindOf,
   type GameEvent,
   type PlayerAction,
   type PlayerView,
   type RoundSettlement,
   type Seat,
   type TileId,
-  type TileKind,
 } from '../engine';
 import type {
   C2SMessage,
@@ -18,10 +14,11 @@ import type {
   RulePresetKey,
   S2CMessage,
 } from '../shared/protocol';
+import { computeTenpaiHints } from './tenpaiHints';
 import { soundEngine } from './audio/soundEngine';
 import { getCharacterById, type CharacterProfile } from './characters';
 import { saveReplay, type ReplayRecord } from './replay/replayStore';
-import type { CalloutInfo, LastDiscardInfo, WaitHint } from './useSinglePlayerGame';
+import type { CalloutInfo, LastDiscardInfo } from './useSinglePlayerGame';
 
 const SESSION_KEY = 'twmj_online_session';
 
@@ -48,24 +45,6 @@ function writeStoredSession(session: StoredSession | null): void {
   } catch {
     // Ignore storage errors
   }
-}
-
-function computeVisibleCounts(view: PlayerView): number[] {
-  const seen = new Array<number>(REGULAR_KIND_COUNT).fill(0);
-  for (const id of view.hand) {
-    seen[tileKindOf(id)]++;
-  }
-  for (const p of view.players) {
-    for (const d of p.discards) {
-      seen[tileKindOf(d)]++;
-    }
-    for (const m of p.melds) {
-      for (const id of m.tiles) {
-        if (id !== null) seen[tileKindOf(id)]++;
-      }
-    }
-  }
-  return seen;
 }
 
 function playOnlineEventsAudio(
@@ -166,15 +145,11 @@ export function useOnlineRoom() {
 
   const wsRef = useRef<WebSocket | null>(null);
   const seqRef = useRef<number>(0);
-  const mySeatRef = useRef<Seat | null>(null);
-  const roomRef = useRef<RoomSnapshot | null>(null);
+  const requestRef = useRef<AbortController | null>(null);
   const lastRoundNumRef = useRef<number>(0);
   const calloutTimerRef = useRef<number | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const manualLeaveRef = useRef<boolean>(false);
-
-  mySeatRef.current = mySeat;
-  roomRef.current = room;
 
   const seatCharacters = useMemo((): [
     CharacterProfile,
@@ -198,22 +173,23 @@ export function useOnlineRoom() {
     ];
   }, [room]);
 
-  const seatCharactersRef = useRef(seatCharacters);
-  seatCharactersRef.current = seatCharacters;
-
-  const triggerCallout = useCallback((callout: CalloutInfo | null) => {
-    if (!callout) return;
+  const clearCalloutTimer = useCallback(() => {
     if (calloutTimerRef.current !== null) {
       window.clearTimeout(calloutTimerRef.current);
       calloutTimerRef.current = null;
     }
+  }, []);
+
+  const triggerCallout = useCallback((callout: CalloutInfo | null) => {
+    if (!callout) return;
+    clearCalloutTimer();
     setActiveCallout(callout);
     if (!callout.isWin) {
       calloutTimerRef.current = window.setTimeout(() => {
         setActiveCallout(null);
       }, 1450);
     }
-  }, []);
+  }, [clearCalloutTimer]);
 
   const sendMessage = useCallback((msg: C2SMessage) => {
     const ws = wsRef.current;
@@ -223,11 +199,14 @@ export function useOnlineRoom() {
   }, []);
 
   const closeSocket = useCallback(() => {
+    requestRef.current?.abort();
+    requestRef.current = null;
     if (reconnectTimerRef.current !== null) {
       window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
     }
     if (wsRef.current) {
+      wsRef.current.onopen = null;
       wsRef.current.onclose = null;
       wsRef.current.onerror = null;
       wsRef.current.onmessage = null;
@@ -280,6 +259,17 @@ export function useOnlineRoom() {
             setPlayerView(msg.view);
             setSettlement(msg.settlement);
             setSelectedTileId(null);
+            setLastDiscard(msg.room.lastDiscard);
+            if (msg.room.roundNumber !== lastRoundNumRef.current) {
+              clearCalloutTimer();
+              setActiveCallout(null);
+              setLastReplay(null);
+              lastRoundNumRef.current = msg.room.roundNumber;
+              setDealEpoch((e) => e + 1);
+              setIsDealing(!msg.settlement && msg.events.some((e) => e.type === 'round_started'));
+            } else if (msg.settlement) {
+              setIsDealing(false);
+            }
 
             if (msg.settlement && msg.replay) {
               const scoresAfter = msg.room.seats.map((s) => s.score) as [
@@ -326,23 +316,7 @@ export function useOnlineRoom() {
               CharacterProfile,
             ];
 
-            // Trigger deal/sort animation when a new round starts
-            if (
-              msg.room.roundNumber !== lastRoundNumRef.current &&
-              msg.events.some((e) => e.type === 'round_started')
-            ) {
-              lastRoundNumRef.current = msg.room.roundNumber;
-              setLastDiscard(null);
-              setDealEpoch((e) => e + 1);
-              setIsDealing(true);
-            } else if (msg.events.length > 0) {
-              for (const ev of msg.events) {
-                if (ev.type === 'tile_discarded') {
-                  setLastDiscard({ seat: ev.seat, tile: ev.tile });
-                } else if (ev.type === 'meld_declared') {
-                  setLastDiscard(null);
-                }
-              }
+            if (msg.events.length && !msg.events.some((e) => e.type === 'round_started')) {
               playOnlineEventsAudio(msg.events, chars, msg.view.viewerSeat);
             }
 
@@ -351,6 +325,17 @@ export function useOnlineRoom() {
               triggerCallout(callout);
             }
           } else if (msg.t === 'error') {
+            if (['ROOM_IN_PROGRESS', 'ROOM_FULL', 'SESSION_REPLACED'].includes(msg.code)) {
+              closeSocket();
+              clearCalloutTimer();
+              lastRoundNumRef.current = 0;
+              setActiveCallout(null);
+              setIsDealing(false);
+              setMySeat(null);
+              setStatus('idle');
+              setRoom(null);
+              setPlayerView(null);
+            }
             setError(msg.message);
           }
         } catch {
@@ -375,7 +360,7 @@ export function useOnlineRoom() {
         }
       };
     },
-    [closeSocket, triggerCallout],
+    [closeSocket, triggerCallout, clearCalloutTimer],
   );
 
   // Fallback timer so dealing animation never stays stuck
@@ -388,28 +373,34 @@ export function useOnlineRoom() {
   useEffect(() => {
     return () => {
       manualLeaveRef.current = true;
+      clearCalloutTimer();
       closeSocket();
     };
-  }, [closeSocket]);
+  }, [closeSocket, clearCalloutTimer]);
 
   const createRoom = useCallback(
     async (name: string, characterId: string) => {
       soundEngine.unlock();
       setError(null);
       setStatus('connecting');
+      closeSocket();
+      const request = new AbortController();
+      requestRef.current = request;
       try {
-        const res = await fetch('/api/rooms', { method: 'POST' });
+        const res = await fetch('/api/rooms', { method: 'POST', signal: request.signal });
         if (!res.ok) {
           throw new Error('建立房間失敗，請確認後端 Worker 正在執行');
         }
         const { roomCode } = (await res.json()) as { roomCode: string };
+        if (request.signal.aborted) return;
         connectSocket(roomCode, name, characterId);
       } catch (err) {
+        if (request.signal.aborted) return;
         setStatus('idle');
         setError(err instanceof Error ? err.message : '無法建立線上房間');
       }
     },
-    [connectSocket],
+    [closeSocket, connectSocket],
   );
 
   const joinRoom = useCallback(
@@ -422,25 +413,32 @@ export function useOnlineRoom() {
       }
       setError(null);
       setStatus('connecting');
+      closeSocket();
+      const request = new AbortController();
+      requestRef.current = request;
       try {
-        const res = await fetch(`/api/rooms/${code}`);
+        const res = await fetch(`/api/rooms/${code}`, { signal: request.signal });
         if (!res.ok) {
           throw new Error(res.status === 404 ? '找不到此房號，請確認後再試' : '無法連接房間');
         }
         const stored = readStoredSession();
+        if (request.signal.aborted) return;
         const reuseToken = stored?.roomCode === code ? stored.token : undefined;
         connectSocket(code, name, characterId, reuseToken);
       } catch (err) {
+        if (request.signal.aborted) return;
         setStatus('idle');
         setError(err instanceof Error ? err.message : '加入房間失敗');
       }
     },
-    [connectSocket],
+    [closeSocket, connectSocket],
   );
 
   const leaveRoom = useCallback(() => {
     manualLeaveRef.current = true;
     closeSocket();
+    clearCalloutTimer();
+    setLastReplay(null);
     writeStoredSession(null);
     lastRoundNumRef.current = 0;
     setStatus('idle');
@@ -453,7 +451,7 @@ export function useOnlineRoom() {
     setLastDiscard(null);
     setIsDealing(false);
     setError(null);
-  }, [closeSocket]);
+  }, [closeSocket, clearCalloutTimer]);
 
   const dispatchAction = useCallback(
     (action: PlayerAction) => {
@@ -464,38 +462,7 @@ export function useOnlineRoom() {
     [sendMessage],
   );
 
-  const tenpaiHints = useMemo(() => {
-    const hints = new Map<TileId, WaitHint[]>();
-    if (
-      !playerView ||
-      playerView.phase !== 'self_action' ||
-      playerView.turn !== playerView.viewerSeat
-    ) {
-      return hints;
-    }
-    const openMeldCount = playerView.players[playerView.viewerSeat].melds.length;
-    const seen = computeVisibleCounts(playerView);
-    const cacheByKind = new Map<TileKind, WaitHint[]>();
-
-    for (let i = 0; i < playerView.hand.length; i++) {
-      const tileId = playerView.hand[i];
-      const kind = tileKindOf(tileId);
-      let cached = cacheByKind.get(kind);
-      if (cached === undefined) {
-        const remainingHand = [...playerView.hand.slice(0, i), ...playerView.hand.slice(i + 1)];
-        const waits = getWaitingTiles(remainingHand, openMeldCount, playerView.config.allowLigu);
-        cached = waits.map((w) => ({
-          kind: w,
-          remaining: Math.max(0, 4 - seen[w]),
-        }));
-        cacheByKind.set(kind, cached);
-      }
-      if (cached.length > 0) {
-        hints.set(tileId, cached);
-      }
-    }
-    return hints;
-  }, [playerView]);
+  const tenpaiHints = useMemo(() => computeTenpaiHints(playerView), [playerView]);
 
   const scores = useMemo<[number, number, number, number]>(() => {
     if (!room) return [20000, 20000, 20000, 20000];

@@ -63,6 +63,7 @@ export function hasValidDecomposition(counts: readonly number[], requiredMelds: 
   if (requiredMelds < 0 || requiredMelds > 5) return false;
   let total = 0;
   for (let i = 0; i < REGULAR_KIND_COUNT; i++) {
+    if (counts[i] > 4) return false;
     total += counts[i];
   }
   if (total !== requiredMelds * 3 + 2) return false;
@@ -136,6 +137,7 @@ export function decomposeHand(counts: readonly number[], requiredMelds: number):
   if (requiredMelds < 0 || requiredMelds > 5) return [];
   let total = 0;
   for (let i = 0; i < REGULAR_KIND_COUNT; i++) {
+    if (counts[i] > 4) return [];
     total += counts[i];
   }
   if (total !== requiredMelds * 3 + 2) return [];

@@ -2,6 +2,7 @@ import type { RuleConfig } from './config';
 
 export const STANDARD_TW16_CONFIG: RuleConfig = {
   reservedWallTiles: 16,
+  lastDiscardWinOnly: true,
   allowMultiWin: true,
   allowLigu: true,
   strictFuriten: true,

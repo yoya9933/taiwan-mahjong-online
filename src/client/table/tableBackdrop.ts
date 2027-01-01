@@ -288,7 +288,7 @@ export function createTableBackdropTexture(W: number, H: number): Texture {
   }
 
   ctx.restore();
-  return Texture.from(canvas);
+  return Texture.from(canvas, true);
 }
 
 let compassTexCache: Texture | null = null;
@@ -392,6 +392,11 @@ export function getCompassTexture(): Texture {
   ctx.lineWidth = 1.2;
   ctx.stroke();
 
-  compassTexCache = Texture.from(canvas);
+  compassTexCache = Texture.from(canvas, true);
   return compassTexCache;
+}
+
+export function releaseCompassTexture(): void {
+  compassTexCache?.destroy(true);
+  compassTexCache = null;
 }

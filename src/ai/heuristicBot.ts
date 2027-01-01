@@ -405,7 +405,7 @@ export function createHeuristicBot(difficulty: BotDifficulty, seed = 42): Mahjon
           const remaining = view.hand.filter((id) => !removeSet.includes(id));
           const nextShanten = calculateShantenFromCounts(
             countTiles(remaining),
-            openMeldCount + 1,
+            kong.type === 'kong_added' ? openMeldCount : openMeldCount + 1,
             false,
           );
           if (nextShanten <= currentShanten) {

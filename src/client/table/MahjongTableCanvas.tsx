@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
+import { Application, Container, Graphics, Sprite, Text, Texture, type Ticker } from 'pixi.js';
 import { soundEngine } from '../audio/soundEngine';
 import { tileKindOf, type PlayerView, type Seat, type TileId, type TileKind } from '../../engine';
 import type { LastDiscardInfo, WaitHint } from '../useSinglePlayerGame';
@@ -7,7 +7,9 @@ import {
   createTableBackdropTexture,
   createTableProjection,
   getCompassTexture,
+  releaseCompassTexture,
 } from './tableBackdrop';
+import { releaseTileTextures } from './tileArt';
 import {
   createFaceTile,
   createHorizontalWallBar,
@@ -15,6 +17,7 @@ import {
   createSideStandingTile,
   createTopStandingBackTile,
   createWallBrick,
+  type TileGlowMap,
 } from './tileRenderer';
 
 interface MahjongTableCanvasProps {
@@ -31,6 +34,8 @@ interface MahjongTableCanvasProps {
   onDiscardTile: (tileId: TileId) => void;
 }
 
+// Replay and live tables can overlap during React transitions.
+let activeTables = 0;
 const WIND_CHARS = ['東', '南', '西', '北'] as const;
 
 interface AmbientParticle {
@@ -145,6 +150,16 @@ export function MahjongTableCanvas({
   const prevHandEpochRef = useRef<number>(-1);
   const oppDealItemsRef = useRef<OppDealItem[]>([]);
   const flowerTraysRef = useRef<Container[]>([]);
+
+  const glowsRef = useRef<TileGlowMap>(new Map());
+  const highlightedRef = useRef<TileKind | null>(null);
+  const updateHighlight = (kind: TileKind | null) => {
+    const previous = highlightedRef.current;
+    if (previous === kind) return;
+    if (previous !== null) glowsRef.current.get(previous)?.forEach((toggle) => toggle(false));
+    if (kind !== null) glowsRef.current.get(kind)?.forEach((toggle) => toggle(true));
+    highlightedRef.current = kind;
+  };
 
   const latestPropsRef = useRef({
     view,
@@ -302,6 +317,8 @@ export function MahjongTableCanvas({
     }
 
     // 2. Rebuild dynamic board
+    glowsRef.current.clear();
+    highlightedRef.current = null;
     runeRingRef.current = null;
     beaconRef.current = null;
     handDealItemsRef.current = [];
@@ -319,13 +336,7 @@ export function MahjongTableCanvas({
       isDealing: curIsDealing,
       dealEpoch: curDealEpoch,
       tenpaiHints: curHints,
-      onSelectTile: selectCb,
-      onHoverTile: hoverCb,
-      onDiscardTile: discardCb,
     } = latestPropsRef.current;
-
-    const matchesKind = (id: TileId | null): boolean =>
-      curHighlightKind !== null && id !== null && tileKindOf(id) === curHighlightKind;
 
     if (curIsDealing) {
       if (!dealAnimRef.current || dealAnimRef.current.epoch !== curDealEpoch) {
@@ -582,7 +593,7 @@ export function MahjongTableCanvas({
         const isLatest = activeTargetSeat === absSeat && idx === discards.length - 1;
         const { container, boxW, boxH } = createOrientedFlatTile(tileId, uTileW, uTileH, uDepth, 0, {
           highlighted: isLatest,
-          sameKindGlow: matchesKind(tileId),
+          glows: glowsRef.current,
         });
         const tx = originX + col * stepX;
         const ty = originY + row * stepY;
@@ -625,7 +636,7 @@ export function MahjongTableCanvas({
           tH,
           uDepth,
           2,
-          { highlighted: isLatest, sameKindGlow: matchesKind(item.tileId) },
+          { highlighted: isLatest, glows: glowsRef.current },
         );
         const tx = rightOriginX - item.col * stepX;
         const ty = baseRowY - item.row * stepY;
@@ -676,7 +687,7 @@ export function MahjongTableCanvas({
         const isLatest = activeTargetSeat === absSeat && item.idx === discards.length - 1;
         const { container } = createOrientedFlatTile(item.tileId, sW, sH, uDepth, 1, {
           highlighted: isLatest,
-          sameKindGlow: matchesKind(item.tileId),
+          glows: glowsRef.current,
         });
         const tx = originX + item.c * stepX;
         const ty = bottomOriginY - item.r * stepY;
@@ -721,7 +732,7 @@ export function MahjongTableCanvas({
         const isLatest = activeTargetSeat === absSeat && idx === discards.length - 1;
         const { container } = createOrientedFlatTile(tileId, sW, sH, uDepth, 3, {
           highlighted: isLatest,
-          sameKindGlow: matchesKind(tileId),
+          glows: glowsRef.current,
         });
         const tx = originX - c * stepX;
         const ty = topOriginY + r * stepY;
@@ -834,7 +845,7 @@ export function MahjongTableCanvas({
             oppMeldH,
             4,
             0,
-            { highlighted: isClaimed, sameKindGlow: matchesKind(id) },
+            { highlighted: isClaimed, glows: glowsRef.current },
           );
           container.position.set(xCursor, yCursor);
           tilesLayer.addChild(container);
@@ -919,7 +930,7 @@ export function MahjongTableCanvas({
       for (const meld of p0.melds) {
         for (const id of meld.tiles) {
           const { container, boxW } = createOrientedFlatTile(id, p0MeldW, p0MeldH, 4, 0, {
-            sameKindGlow: matchesKind(id),
+            glows: glowsRef.current,
           });
           container.position.set(trayWidth, 0);
           p0Tray.addChild(container);
@@ -1116,7 +1127,7 @@ export function MahjongTableCanvas({
         let didDragDiscard = false;
 
         tile.on('pointerover', () => {
-          hoverCb?.(tileId);
+          latestPropsRef.current.onHoverTile?.(tileId);
           if (latestPropsRef.current.selectedTileId !== tileId) {
             soundEngine.playTileHover();
             tile.y = tileRestY - 9;
@@ -1124,7 +1135,7 @@ export function MahjongTableCanvas({
         });
 
         tile.on('pointerout', () => {
-          hoverCb?.(null);
+          latestPropsRef.current.onHoverTile?.(null);
           dragStartY = null;
           if (latestPropsRef.current.selectedTileId !== tileId) {
             tile.y = tileRestY;
@@ -1143,7 +1154,7 @@ export function MahjongTableCanvas({
             if (dy > 24) {
               didDragDiscard = true;
               dragStartY = null;
-              discardCb(tileId);
+              latestPropsRef.current.onDiscardTile(tileId);
             }
           }
         });
@@ -1151,10 +1162,10 @@ export function MahjongTableCanvas({
         tile.on('pointertap', () => {
           if (didDragDiscard) return;
           if (latestPropsRef.current.selectedTileId === tileId) {
-            discardCb(tileId);
+            latestPropsRef.current.onDiscardTile(tileId);
           } else {
             soundEngine.playTileSelect();
-            selectCb(tileId);
+            latestPropsRef.current.onSelectTile(tileId);
           }
         });
       }
@@ -1181,6 +1192,7 @@ export function MahjongTableCanvas({
       beaconRef.current = { container: beacon, baseY: pos.y };
     }
 
+    updateHighlight(curHighlightKind);
     if (dealAnimRef.current) {
       applyDealFrame(dealAnimRef.current);
     }
@@ -1192,6 +1204,38 @@ export function MahjongTableCanvas({
 
     let cancelled = false;
     const app = new Application();
+    let detach: (() => void) | undefined;
+
+    const dispose = () => {
+      if (cancelled) return;
+      cancelled = true;
+      detach?.();
+      glowsRef.current.clear();
+      highlightedRef.current = null;
+      handGlideItemsRef.current = [];
+      discardFlightRef.current = null;
+      lastAnimatedDiscardKeyRef.current = null;
+      prevHandPosRef.current.clear();
+      bgLayerRef.current = null;
+      boardLayerRef.current = null;
+      runeRingRef.current = null;
+      beaconRef.current = null;
+      dealAnimRef.current = null;
+      handDealItemsRef.current = [];
+      oppDealItemsRef.current = [];
+      flowerTraysRef.current = [];
+      if (appRef.current === app) {
+        appRef.current = null;
+        app.destroy(true, { children: true });
+        backdropTexRef.current?.destroy(true);
+        backdropTexRef.current = null;
+        backdropSizeRef.current = { w: 0, h: 0 };
+        if (--activeTables === 0) {
+          releaseTileTextures();
+          releaseCompassTexture();
+        }
+      }
+    };
 
     (async () => {
       await app.init({
@@ -1207,8 +1251,9 @@ export function MahjongTableCanvas({
         return;
       }
 
-      host.appendChild(app.canvas);
+      activeTables++;
       appRef.current = app;
+      host.appendChild(app.canvas);
 
       const bgLayer = new Container();
       const boardLayer = new Container();
@@ -1243,7 +1288,7 @@ export function MahjongTableCanvas({
       }
 
       let tickTime = 0;
-      app.ticker.add((ticker) => {
+      const animate = (ticker: Ticker) => {
         tickTime += 1;
         const w = app.screen.width;
         const h = app.screen.height;
@@ -1322,40 +1367,32 @@ export function MahjongTableCanvas({
             }
           }
         }
-      });
+      };
 
-      app.renderer.on('resize', () => {
-        renderBoard();
-      });
-
+      app.ticker.add(animate);
+      app.renderer.on('resize', renderBoard);
+      detach = () => {
+        app.renderer.off('resize', renderBoard);
+        app.ticker.remove(animate);
+      };
       renderBoard();
-    })();
+    })().catch((error) => {
+      if (!cancelled) {
+        dispose();
+        console.error('牌桌初始化失敗', error);
+      }
+    });
 
-    return () => {
-      cancelled = true;
-      bgLayerRef.current = null;
-      boardLayerRef.current = null;
-      runeRingRef.current = null;
-      beaconRef.current = null;
-      dealAnimRef.current = null;
-      handDealItemsRef.current = [];
-      oppDealItemsRef.current = [];
-      flowerTraysRef.current = [];
-      if (backdropTexRef.current) {
-        backdropTexRef.current.destroy(true);
-        backdropTexRef.current = null;
-      }
-      backdropSizeRef.current = { w: 0, h: 0 };
-      if (appRef.current) {
-        appRef.current.destroy(true, { children: true });
-        appRef.current = null;
-      }
-    };
+    return dispose;
   }, []);
 
   useEffect(() => {
     renderBoard();
-  }, [view, selectedTileId, highlightKind, lastDiscard, isDealing, dealEpoch, tenpaiHints]);
+  }, [view, selectedTileId, lastDiscard, isDealing, dealEpoch, tenpaiHints]);
+
+  useEffect(() => {
+    updateHighlight(highlightKind);
+  }, [highlightKind]);
 
   return <div ref={hostRef} className="table-canvas-host" />;
 }

@@ -1,6 +1,8 @@
 import { Container, Graphics, Sprite } from 'pixi.js';
-import { tileKindOf, type Seat, type TileId } from '../../engine';
+import { tileKindOf, type Seat, type TileId, type TileKind } from '../../engine';
 import { getBackTileTexture, getFaceTileTexture } from './tileArt';
+
+export type TileGlowMap = Map<TileKind, Array<(visible: boolean) => void>>;
 
 export interface TileStyleDims {
   w: number;
@@ -91,7 +93,7 @@ export function createOrientedFlatTile(
   uprightH: number,
   depth: number,
   seatOrientation: Seat,
-  options?: { highlighted?: boolean; sameKindGlow?: boolean },
+  options?: { highlighted?: boolean; glows?: TileGlowMap },
 ): { container: Container; boxW: number; boxH: number } {
   const isSideways = seatOrientation === 1 || seatOrientation === 3;
   const boxW = isSideways ? uprightH : uprightW;
@@ -123,13 +125,22 @@ export function createOrientedFlatTile(
   }
   container.addChild(sprite);
 
-  if (options?.sameKindGlow) {
-    const tint = new Graphics();
-    tint
-      .roundRect(0, 0, boxW, boxH, 5)
-      .fill({ color: 0x38bdf8, alpha: 0.28 })
-      .stroke({ width: 2.2, color: 0x38bdf8, alpha: 0.95 });
-    container.addChild(tint);
+  // Create a tint only on first hover. Keep the tile and pointer capture intact.
+  if (options?.glows && tileId !== null) {
+    const kind = tileKindOf(tileId);
+    const entries = options.glows.get(kind) ?? [];
+    let tint: Graphics | undefined;
+    entries.push((visible) => {
+      if (visible && !tint) {
+        tint = new Graphics();
+        tint.roundRect(0, 0, boxW, boxH, 5)
+          .fill({ color: 0x38bdf8, alpha: 0.28 })
+          .stroke({ width: 2.2, color: 0x38bdf8, alpha: 0.95 });
+        container.addChildAt(tint, 2);
+      }
+      if (tint) tint.visible = visible;
+    });
+    options.glows.set(kind, entries);
   }
 
   if (options?.highlighted) {

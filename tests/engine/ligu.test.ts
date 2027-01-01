@@ -36,6 +36,30 @@ describe('嚦咕嚦咕 (Ligu Ligu) rules, shanten, waits, and scoring', () => {
     expect(canWinLigu(fourOfKindSplit, 0)).toBe(false);
   });
 
+  it.each([0, 2, 4, 6, 8, 10, 12, 27])('checks every pair and single wait for triplet %i', (triplet) => {
+    const kinds = [0, 2, 4, 6, 8, 10, 12, 27];
+    const complete = makeHand([...kinds, ...kinds, triplet]);
+    for (const missing of kinds) {
+      const tile = missing * 4;
+      const hand = complete.filter((id) => id !== tile);
+      expect(getWaitingTiles(hand, 0, true)).toEqual(missing === triplet ? kinds : [missing]);
+      expect(getWaitingTiles(hand, 0, false)).toEqual([]);
+      expect(calculateShanten(hand, 0, true)).toBe(0);
+      expect(canWinHand(hand, 0, true)).toBe(false);
+      for (const winType of ['self_draw', 'discard'] as const) {
+        const result = scoreWin({
+          winnerSeat: 0, seatWind: 0, prevailingWind: 0, dealer: 1, dealerStreak: 3,
+          hand: winType === 'self_draw' ? complete : hand, melds: [], flowers: [],
+          winningTile: tile, winType, isLastTile: true, config: STANDARD_TW16_CONFIG,
+        });
+        expect(result.items.map((item) => item.id)).toEqual(winType === 'self_draw'
+          ? ['ligu_ligu', 'self_draw', 'sea_moon']
+          : ['ligu_ligu', 'river_fish']);
+        expect(result.totalTai).toBe(winType === 'self_draw' ? 10 : 9);
+      }
+    }
+  });
+
   it('computes accurate Ligu shanten and waiting tiles', () => {
     // 8 distinct pairs (16 tiles) -> 0-shanten, waiting on all 8 kinds!
     const eightPairs = makeHand([0, 0, 2, 2, 4, 4, 6, 6, 8, 8, 10, 10, 12, 12, 27, 27]);

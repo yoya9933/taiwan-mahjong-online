@@ -68,7 +68,9 @@ export function getClaimOptionsForSeat(
     }
   }
 
-  if (kind === 'rob_kong') {
+  // Only a win can interrupt an added kong or the final discard.
+  const canDraw = drawableRemaining(state) > 0;
+  if (kind === 'rob_kong' || (!canDraw && state.config.lastDiscardWinOnly)) {
     return actions;
   }
 
@@ -79,7 +81,7 @@ export function getClaimOptionsForSeat(
     }
   }
 
-  if (matchingIds.length >= 3 && drawableRemaining(state) > 0) {
+  if (matchingIds.length >= 3 && canDraw) {
     actions.push({
       type: 'kong_exposed',
       seat,

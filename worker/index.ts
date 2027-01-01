@@ -26,11 +26,16 @@ export default {
     if (request.method === 'POST' && url.pathname === '/api/rooms') {
       const lobby = env.LOBBY.get(env.LOBBY.idFromName('global-lobby'));
       const allocRes = await lobby.fetch('https://lobby.internal/allocate', { method: 'POST' });
-      const { roomCode } = (await allocRes.json()) as { roomCode: string };
+      if (!allocRes.ok) return allocRes;
+      const { roomCode, objectName } = (await allocRes.json()) as {
+        roomCode: string;
+        objectName: string;
+      };
 
-      const roomStub = env.ROOMS.get(env.ROOMS.idFromName(roomCode));
-      await roomStub.fetch(`https://room.internal/init?code=${roomCode}`, { method: 'POST' });
+      const roomStub = env.ROOMS.get(env.ROOMS.idFromName(objectName));
+      const init = await roomStub.fetch(`https://room.internal/init?code=${roomCode}`, { method: 'POST' });
 
+      if (!init.ok) return init;
       return Response.json({ roomCode }, { status: 201 });
     }
 
@@ -46,12 +51,15 @@ export default {
 
       const lobby = env.LOBBY.get(env.LOBBY.idFromName('global-lobby'));
       const existsRes = await lobby.fetch(`https://lobby.internal/exists/${code}`);
-      const { exists } = (await existsRes.json()) as { exists: boolean };
+      const { exists, objectName } = (await existsRes.json()) as {
+        exists: boolean;
+        objectName: string;
+      };
       if (!exists) {
         return Response.json({ error: '找不到此房間' }, { status: 404 });
       }
 
-      const roomStub = env.ROOMS.get(env.ROOMS.idFromName(code));
+      const roomStub = env.ROOMS.get(env.ROOMS.idFromName(objectName));
       if (isWs) {
         const wsUrl = new URL(`https://room.internal/ws?code=${code}`);
         return roomStub.fetch(new Request(wsUrl, request));

@@ -5,24 +5,20 @@ import {
   CASUAL_TW16_CONFIG,
   COMPETITIVE_TW16_CONFIG,
   createRound,
-  getWaitingTiles,
   projectViewForSeat,
-  REGULAR_KIND_COUNT,
   settleRound,
   STANDARD_TW16_CONFIG,
-  tileKindOf,
   type GameEvent,
   type PlayerAction,
-  type PlayerView,
   type RoundSettlement,
   type RoundState,
   type RuleConfig,
   type Seat,
   type TileId,
-  type TileKind,
   type Wind,
 } from '../engine';
 import { bgmEngine } from './audio/bgmEngine';
+import { computeTenpaiHints } from './tenpaiHints';
 import { soundEngine } from './audio/soundEngine';
 import { assignTableCharacters, type CharacterProfile } from './characters';
 import { saveReplay, type ReplayRecord } from './replay/replayStore';
@@ -43,10 +39,7 @@ export interface CalloutInfo {
   timestamp: number;
 }
 
-export interface WaitHint {
-  kind: TileKind;
-  remaining: number;
-}
+export type { WaitHint } from './tenpaiHints';
 
 export interface LastDiscardInfo {
   seat: Seat;
@@ -62,24 +55,6 @@ function getPresetConfig(key: RulePresetKey): RuleConfig {
     default:
       return STANDARD_TW16_CONFIG;
   }
-}
-
-function computeVisibleCounts(view: PlayerView): number[] {
-  const seen = new Array<number>(REGULAR_KIND_COUNT).fill(0);
-  for (const id of view.hand) {
-    seen[tileKindOf(id)]++;
-  }
-  for (const p of view.players) {
-    for (const d of p.discards) {
-      seen[tileKindOf(d)]++;
-    }
-    for (const m of p.melds) {
-      for (const id of m.tiles) {
-        if (id !== null) seen[tileKindOf(id)]++;
-      }
-    }
-  }
-  return seen;
 }
 
 function deriveCalloutFromEvents(
@@ -200,6 +175,10 @@ export function useSinglePlayerGame() {
   const prevTurnPromptKeyRef = useRef<string>('');
 
   roundStateRef.current = roundState;
+
+  useEffect(() => () => {
+    if (calloutTimerRef.current !== null) window.clearTimeout(calloutTimerRef.current);
+  }, []);
 
   const toggleBgm = useCallback(() => {
     setBgmEnabled((prev) => {
@@ -370,46 +349,45 @@ export function useSinglePlayerGame() {
     if (settledRoundKeyRef.current === roundKey) return;
     settledRoundKeyRef.current = roundKey;
 
-    setScores((prev) => {
-      const next: [number, number, number, number] = [
-        prev[0] + settlement.netDeltas[0],
-        prev[1] + settlement.netDeltas[1],
-        prev[2] + settlement.netDeltas[2],
-        prev[3] + settlement.netDeltas[3],
-      ];
-      const record: ReplayRecord = {
-        version: 1,
-        id: `sp-${Date.now()}-${roundNumber}`,
-        createdAt: Date.now(),
-        mode: 'single',
-        roundNumber,
-        seed: roundState.rngSeed,
-        dealer: roundState.dealer,
-        dealerStreak: roundState.dealerStreak,
-        prevailingWind: roundState.prevailingWind,
-        config: roundState.config,
-        seatNames: [
-          `${seatCharacters[0].name} (你)`,
-          seatCharacters[1].name,
-          seatCharacters[2].name,
-          seatCharacters[3].name,
-        ],
-        seatCharacterIds: [
-          seatCharacters[0].id,
-          seatCharacters[1].id,
-          seatCharacters[2].id,
-          seatCharacters[3].id,
-        ],
-        scoresBefore: prev,
-        scoresAfter: next,
-        actions: roundState.actionLog,
-        settlement,
-      };
-      saveReplay(record);
-      setLastReplay(record);
-      return next;
-    });
-  }, [roundState, settlement, roundNumber, seatCharacters]);
+    const prev = scores;
+    const next: [number, number, number, number] = [
+      prev[0] + settlement.netDeltas[0],
+      prev[1] + settlement.netDeltas[1],
+      prev[2] + settlement.netDeltas[2],
+      prev[3] + settlement.netDeltas[3],
+    ];
+    const record: ReplayRecord = {
+      version: 1,
+      id: `sp-${Date.now()}-${roundNumber}`,
+      createdAt: Date.now(),
+      mode: 'single',
+      roundNumber,
+      seed: roundState.rngSeed,
+      dealer: roundState.dealer,
+      dealerStreak: roundState.dealerStreak,
+      prevailingWind: roundState.prevailingWind,
+      config: roundState.config,
+      seatNames: [
+        `${seatCharacters[0].name} (你)`,
+        seatCharacters[1].name,
+        seatCharacters[2].name,
+        seatCharacters[3].name,
+      ],
+      seatCharacterIds: [
+        seatCharacters[0].id,
+        seatCharacters[1].id,
+        seatCharacters[2].id,
+        seatCharacters[3].id,
+      ],
+      scoresBefore: prev,
+      scoresAfter: next,
+      actions: roundState.actionLog,
+      settlement,
+    };
+    saveReplay(record);
+    setLastReplay(record);
+    setScores(next);
+  }, [roundState, settlement, roundNumber, seatCharacters, scores]);
 
   // Play gentle turn chimes when it becomes Seat 0's turn or claim window (after dealing finishes)
   useEffect(() => {
@@ -446,34 +424,7 @@ export function useSinglePlayerGame() {
   }, [inGame, isDealing, roundState, roundNumber]);
 
   // Compute tenpai wait hints for each hand tile on human self_action
-  const tenpaiHints = useMemo(() => {
-    const hints = new Map<TileId, WaitHint[]>();
-    if (!playerView || playerView.phase !== 'self_action' || playerView.turn !== 0) {
-      return hints;
-    }
-    const openMeldCount = playerView.players[0].melds.length;
-    const seen = computeVisibleCounts(playerView);
-    const cacheByKind = new Map<TileKind, WaitHint[]>();
-
-    for (let i = 0; i < playerView.hand.length; i++) {
-      const tileId = playerView.hand[i];
-      const kind = tileKindOf(tileId);
-      let cached = cacheByKind.get(kind);
-      if (cached === undefined) {
-        const remainingHand = [...playerView.hand.slice(0, i), ...playerView.hand.slice(i + 1)];
-        const waits = getWaitingTiles(remainingHand, openMeldCount, playerView.config.allowLigu);
-        cached = waits.map((w) => ({
-          kind: w,
-          remaining: Math.max(0, 4 - seen[w]),
-        }));
-        cacheByKind.set(kind, cached);
-      }
-      if (cached.length > 0) {
-        hints.set(tileId, cached);
-      }
-    }
-    return hints;
-  }, [playerView]);
+  const tenpaiHints = useMemo(() => computeTenpaiHints(playerView), [playerView]);
 
   // Drive AI turns and AI claim responses asynchronously (paused while dealing/sorting)
   useEffect(() => {

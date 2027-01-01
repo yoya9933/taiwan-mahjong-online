@@ -1,5 +1,5 @@
 import { REGULAR_KIND_COUNT, type TileId } from '../tiles';
-import { countTiles } from './decompose';
+import { countTiles, hasValidDecomposition } from './decompose';
 import { TOTAL_MELDS_TW16 } from './winCheck';
 
 function solveSuit(
@@ -151,7 +151,10 @@ export function calculateShantenFromCounts(
   allowLigu = false,
 ): number {
   const requiredMelds = TOTAL_MELDS_TW16 - openMeldCount;
-  if (requiredMelds <= 0) return -1;
+  if (requiredMelds === 0) {
+    if (countsInput.some((count) => count >= 2)) return -1;
+    return countsInput.some((count) => count === 1) ? 0 : 1;
+  }
 
   const counts = countsInput.slice();
   let best = bestValueWithoutPair(counts, requiredMelds);
@@ -164,7 +167,20 @@ export function calculateShantenFromCounts(
     if (val > best) best = val;
   }
 
-  const standardShanten = 2 * requiredMelds - best;
+  let standardShanten = 2 * requiredMelds - best;
+  // A quad can be split into a pung and an isolated tile by the shape
+  // search. An impossible fifth copy must not make that hand tenpai.
+  if (standardShanten === 0 && counts.includes(4) &&
+      counts.reduce((n, c) => n + c, 0) === requiredMelds * 3 + 1) {
+    const hasWait = counts.some((count, kind) => {
+      if (count === 4) return false;
+      counts[kind]++;
+      const wins = hasValidDecomposition(counts, requiredMelds);
+      counts[kind]--;
+      return wins;
+    });
+    if (!hasWait) standardShanten = 1;
+  }
   if (allowLigu && openMeldCount === 0) {
     return Math.min(standardShanten, calculateLiguShantenFromCounts(countsInput, openMeldCount));
   }

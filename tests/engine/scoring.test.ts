@@ -14,6 +14,7 @@ import {
   type TileId,
   type TileKind,
   type Wind,
+  type WinContext,
 } from '../../src/engine';
 import goldenHands from '../fixtures/scoring/golden_hands.json';
 
@@ -81,6 +82,23 @@ function allocateFixtureTiles(fixture: GoldenHandFixture): {
 }
 
 describe('Taiwan 16-tile scoring engine', () => {
+  it('excludes a fifth copy across melds from scoring and from the single wait count', () => {
+    const ctx: Omit<WinContext, 'winningTile'> = {
+      winnerSeat: 0, seatWind: 0, prevailingWind: 0, dealer: 0, dealerStreak: 0,
+      hand: [4, 8, 104, 105],
+      melds: [
+        { kind: 'kong_concealed', tiles: [0, 1, 2, 3] },
+        { kind: 'chow', tiles: [36, 40, 44] },
+        { kind: 'chow', tiles: [48, 52, 56] },
+        { kind: 'chow', tiles: [60, 64, 68] },
+      ],
+      flowers: [], winType: 'discard', config: STANDARD_TW16_CONFIG,
+    };
+    const valid = scoreWin({ ...ctx, winningTile: 12 });
+    expect(valid.items.map((item) => item.id)).toEqual(['single_wait']);
+    expect(() => scoreWin({ ...ctx, winningTile: 0 })).toThrow();
+  });
+
   it('passes all curated golden hand fixtures', () => {
     for (const fixture of goldenHands as GoldenHandFixture[]) {
       const { hand, melds, flowers, winningTile } = allocateFixtureTiles(fixture);

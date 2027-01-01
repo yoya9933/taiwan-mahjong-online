@@ -20,7 +20,30 @@ const EMPTY_HINTS = new Map<TileId, WaitHint[]>();
 const WIND_LABELS = ['東', '南', '西', '北'] as const;
 
 export function ReplayViewer({ record, onClose }: ReplayViewerProps) {
-  const frames = useMemo(() => buildReplayTimeline(record), [record]);
+  const frames = useMemo(() => {
+    try {
+      return buildReplayTimeline(record);
+    } catch {
+      return null;
+    }
+  }, [record]);
+
+  if (!frames) {
+    return (
+      <main className="lobby-shell">
+        <section className="waiting-room-panel">
+          <p role="alert">牌譜資料不完整或規則版本不相容，無法重播。</p>
+          <button className="btn-secondary" onClick={onClose}>返回</button>
+        </section>
+      </main>
+    );
+  }
+  return <ReplayTable record={record} frames={frames} onClose={onClose} />;
+}
+
+function ReplayTable({ record, frames, onClose }: ReplayViewerProps & {
+  frames: ReturnType<typeof buildReplayTimeline>;
+}) {
   const [step, setStep] = useState(0);
   const [viewerSeat, setViewerSeat] = useState<Seat>(0);
   const [playing, setPlaying] = useState(false);

@@ -124,6 +124,8 @@ function replaceInitialFlowers(state: RoundState, events: GameEvent[]): boolean 
       }
 
       const replacement = state.wall[state.wallTail--];
+      // Follow the dealer's extra tile through any chain of replacement flowers.
+      if (flowerTile === state.lastDrawnTile) state.lastDrawnTile = replacement;
       player.hand.push(replacement);
       events.push({ type: 'tile_drawn', seat, fromTail: true });
     }
@@ -195,7 +197,8 @@ export function createRound(params: CreateRoundParams): TransitionResult {
   const dealer: Seat = params.dealer ?? 0;
   const dealerStreak = params.dealerStreak ?? 0;
   const prevailingWind = params.prevailingWind ?? 0;
-  const wall = shuffleTileIds(params.seed);
+  const shuffled = shuffleTileIds(params.seed);
+  const wall = config.flowersEnabled ? shuffled : shuffled.filter((id) => !isFlower(tileKindOf(id)));
 
   const players: [PlayerState, PlayerState, PlayerState, PlayerState] = [
     { seat: 0, hand: [], melds: [], flowers: [], discards: [], furitenUntilDraw: false },
@@ -249,7 +252,6 @@ export function createRound(params: CreateRoundParams): TransitionResult {
   for (const p of state.players) {
     p.hand = sortTileIds(p.hand);
   }
-  state.lastDrawnTile = state.players[dealer].hand[state.players[dealer].hand.length - 1] ?? null;
 
   return { state, events };
 }
@@ -264,7 +266,7 @@ function finalizePendingClaim(state: RoundState, events: GameEvent[]): void {
     for (const winSeat of window.winEligibleSeats) {
       const resp = window.responses[winSeat];
       const won = resolution.kind === 'win' && resolution.winners.includes(winSeat);
-      if (!won && resp?.type === 'pass') {
+      if (!won && resp && resp.type !== 'win_discard') {
         state.players[winSeat].furitenUntilDraw = true;
       }
     }
@@ -366,7 +368,7 @@ export function applyAction(prevState: RoundState, action: PlayerAction): Transi
 
     switch (action.type) {
       case 'win_self': {
-        const winningTile = state.lastDrawnTile ?? player.hand[player.hand.length - 1];
+        const winningTile = state.lastDrawnTile!;
         const isLastTile = drawableRemaining(state) === 0;
         state.phase = 'round_over';
         state.result = {

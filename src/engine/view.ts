@@ -39,7 +39,7 @@ export function projectViewForSeat(state: RoundState, viewerSeat: Seat): PlayerV
       melds: projectMelds(state, p.seat, viewerSeat),
       flowers: [...p.flowers],
       discards: [...p.discards],
-      furitenUntilDraw: p.furitenUntilDraw,
+      furitenUntilDraw: showHand && p.furitenUntilDraw,
     };
   }) as [PublicPlayerView, PublicPlayerView, PublicPlayerView, PublicPlayerView];
 
@@ -48,9 +48,9 @@ export function projectViewForSeat(state: RoundState, viewerSeat: Seat): PlayerV
         kind: state.pendingClaim.kind,
         fromSeat: state.pendingClaim.fromSeat,
         targetTile: state.pendingClaim.targetTile,
-        eligibleSeats: [...state.pendingClaim.eligibleSeats],
+        eligibleSeats: state.pendingClaim.eligibleSeats.filter((s) => s === viewerSeat),
         respondedSeats: state.pendingClaim.eligibleSeats.filter(
-          (s) => state.pendingClaim!.responses[s] !== undefined,
+          (s) => s === viewerSeat && state.pendingClaim!.responses[s] !== undefined,
         ),
       }
     : null;
