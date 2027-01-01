@@ -1,6 +1,8 @@
 export interface RuleConfig {
   reservedWallTiles: number;
   allowMultiWin: boolean;
+  /** Absent in older saved rounds which allowed melds on the last discard. */
+  lastDiscardWinOnly?: boolean;
   allowLigu: boolean;
   strictFuriten: boolean;
   flowersEnabled: boolean;

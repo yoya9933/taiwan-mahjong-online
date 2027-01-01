@@ -5,6 +5,7 @@ import {
   COMPETITIVE_TW16_CONFIG,
   createRound,
   getLegalActions,
+  isSameAction,
   projectViewForSeat,
   resolveClaimTimeout,
   settleRound,
@@ -16,6 +17,7 @@ import {
   type RuleConfig,
   type Seat,
   type TileId,
+  type TransitionResult,
   type Wind,
 } from '../src/engine';
 import type {
@@ -33,6 +35,7 @@ const DEFAULT_CHARS = ['lin-qinghe', 'chen-yuxuan', 'su-yuqing', 'zhou-mingyuan'
 export interface RoomHostAdapter {
   send(clientId: string, msg: S2CMessage): void;
   scheduleAlarm(atTimestampMs: number): void;
+  cancelAlarm?(): void;
   now(): number;
   randomToken(): string;
 }
@@ -90,6 +93,7 @@ export class RoomController {
   private data: PersistedRoomData;
   private adapter: RoomHostAdapter;
   private clientToSeat = new Map<string, Seat>();
+  private scheduledAt: number | null = null;
 
   constructor(
     roomCode: string,
@@ -101,7 +105,8 @@ export class RoomController {
     if (restored) {
       this.data = restored;
       for (const s of this.data.seats) {
-        if (s.kind === 'human' && s.clientId && activeClientIds?.has(s.clientId)) {
+        if (s.kind === 'human' && s.clientId && activeClientIds?.has(s.clientId) &&
+            !this.clientToSeat.has(s.clientId)) {
           s.connected = true;
           this.clientToSeat.set(s.clientId, s.seat);
         } else {
@@ -111,6 +116,8 @@ export class RoomController {
           }
         }
       }
+      this.ensureConnectedHost();
+      this.scheduleNextTick();
     } else {
       this.data = {
         roomCode,
@@ -160,28 +167,35 @@ export class RoomController {
   }
 
   handleMessage(clientId: string, msg: C2SMessage): void {
+    if (!msg || typeof msg !== 'object') return;
     switch (msg.t) {
       case 'ping':
         this.adapter.send(clientId, { t: 'pong' });
         return;
 
       case 'join':
+        if (typeof msg.name !== 'string' || typeof msg.characterId !== 'string') return;
         this.handleJoin(clientId, msg.name, msg.characterId, msg.token);
         return;
 
       case 'sit':
+        if (![0, 1, 2, 3].includes(msg.seat)) return;
         this.handleSit(clientId, msg.seat);
         return;
 
       case 'update_character':
+        if (typeof msg.characterId !== 'string') return;
         this.handleUpdateCharacter(clientId, msg.characterId);
         return;
 
       case 'update_config':
+        if (!['standard', 'casual', 'competitive'].includes(msg.rulePreset) ||
+            !['easy', 'normal', 'hard'].includes(msg.botDifficulty)) return;
         this.handleUpdateConfig(clientId, msg.rulePreset, msg.botDifficulty);
         return;
 
       case 'ready':
+        if (typeof msg.ready !== 'boolean') return;
         this.handleReady(clientId, msg.ready);
         return;
 
@@ -194,6 +208,7 @@ export class RoomController {
         return;
 
       case 'action':
+        if (!msg.action || !Number.isSafeInteger(msg.seq)) return;
         this.handlePlayerAction(clientId, msg.seq, msg.action);
         return;
     }
@@ -208,29 +223,42 @@ export class RoomController {
     if (info.clientId === clientId) {
       info.clientId = null;
       info.connected = false;
-      this.broadcastRoom();
+      this.ensureConnectedHost();
       this.scheduleNextTick();
+      this.broadcastRoom();
+    }
+  }
+
+  private ensureConnectedHost(): void {
+    if (this.data.phase === 'playing' || this.data.seats[this.data.hostSeat].connected) return;
+    const next = this.data.seats.find((s) => s.kind === 'human' && s.connected);
+    if (next) {
+      this.data.hostSeat = next.seat;
+      next.ready = true;
     }
   }
 
   handleAlarm(): void {
+    // An alarm consumes its slot, including an early or stale notification.
+    this.scheduledAt = null;
     const now = this.adapter.now();
     if (this.data.phase !== 'playing' || !this.data.roundState) {
       return;
     }
 
-    // 1. Run pending bot (or disconnected human auto-play) move if due
+    // The original action deadline wins over a delayed bot alarm.
+    if (this.data.turnDeadline !== null && now >= this.data.turnDeadline) {
+      this.handleTurnTimeout();
+      return;
+    }
     if (this.data.botDueAt !== null && now >= this.data.botDueAt) {
       this.data.botDueAt = null;
       const acted = this.stepAutomatedSeat();
       if (acted) return;
     }
 
-    // 2. Enforce human turn / claim timeout
-    if (this.data.turnDeadline !== null && now >= this.data.turnDeadline) {
-      this.data.turnDeadline = null;
-      this.handleTurnTimeout();
-    }
+    // Stale/early alarm or a seat that reconnected before its bot moved.
+    this.scheduleNextTick();
   }
 
   private handleJoin(
@@ -239,6 +267,7 @@ export class RoomController {
     characterId: string,
     token?: string,
   ): void {
+    if (this.clientToSeat.has(clientId)) return;
     const name = rawName.trim().slice(0, 16) || '雀士';
 
     // Reconnect by token
@@ -247,10 +276,15 @@ export class RoomController {
       if (existing) {
         if (existing.clientId && existing.clientId !== clientId) {
           this.clientToSeat.delete(existing.clientId);
+          this.adapter.send(existing.clientId, {
+            t: 'error', code: 'SESSION_REPLACED', message: '已在另一個連線接回座位',
+          });
         }
         existing.clientId = clientId;
         existing.connected = true;
         this.clientToSeat.set(clientId, existing.seat);
+        this.ensureConnectedHost();
+        this.scheduleNextTick();
         this.adapter.send(clientId, {
           t: 'welcome',
           token: existing.token!,
@@ -258,14 +292,7 @@ export class RoomController {
           room: this.getSnapshot(),
         });
         if (this.data.roundState) {
-          this.adapter.send(clientId, {
-            t: 'state',
-            seq: this.data.seq,
-            room: this.getSnapshot(),
-            view: projectViewForSeat(this.data.roundState, existing.seat),
-            events: [],
-            settlement: this.data.settlement,
-          });
+          this.broadcastGameState([], clientId);
         }
         this.broadcastRoom();
         return;
@@ -282,7 +309,9 @@ export class RoomController {
       return;
     }
 
-    const empty = this.data.seats.find((s) => s.kind === 'empty');
+    // Reserve disconnected seats for reconnection while other slots remain.
+    const empty = this.data.seats.find((s) => s.kind === 'empty') ??
+      this.data.seats.find((s) => s.kind === 'human' && !s.connected);
     if (!empty) {
       this.adapter.send(clientId, {
         t: 'error',
@@ -300,13 +329,14 @@ export class RoomController {
 
     empty.kind = 'human';
     empty.name = name;
-    empty.characterId = characterId || DEFAULT_CHARS[empty.seat];
+    empty.characterId = characterId.slice(0, 64) || DEFAULT_CHARS[empty.seat];
     empty.ready = empty.seat === this.data.hostSeat;
     empty.connected = true;
     empty.token = newToken;
     empty.clientId = clientId;
 
     this.clientToSeat.set(clientId, empty.seat);
+    this.ensureConnectedHost();
 
     this.adapter.send(clientId, {
       t: 'welcome',
@@ -353,7 +383,7 @@ export class RoomController {
     if (this.data.phase !== 'waiting') return;
     const seat = this.clientToSeat.get(clientId);
     if (seat === undefined) return;
-    this.data.seats[seat].characterId = characterId;
+    this.data.seats[seat].characterId = characterId.slice(0, 64);
     this.broadcastRoom();
   }
 
@@ -460,7 +490,7 @@ export class RoomController {
 
   private beginRound(): void {
     const config = presetToConfig(this.data.rulePreset);
-    const seed = `${this.data.roomCode}-r${this.data.roundNumber}-${this.adapter.now()}`;
+    const seed = this.adapter.randomToken();
     const { state, events } = createRound({
       seed,
       dealer: this.data.dealer,
@@ -478,7 +508,7 @@ export class RoomController {
     if (state.phase === 'round_over') {
       this.finalizeRound();
     }
-    this.scheduleNextTick();
+    this.scheduleNextTick(true);
     this.broadcastGameState(events);
   }
 
@@ -493,7 +523,17 @@ export class RoomController {
       });
       return;
     }
-    if (seq !== this.data.seq) {
+    if (this.data.turnDeadline !== null && this.adapter.now() >= this.data.turnDeadline) {
+      this.handleTurnTimeout();
+      return;
+    }
+    // Every response increments seq once. Accept concurrent responses only
+    // within this exact window, and only once for each eligible seat.
+    const pending = this.data.roundState.pendingClaim;
+    const sameWindow = pending && pending.eligibleSeats.includes(seat) &&
+      !pending.responses[seat] && seq >= this.data.seq - Object.keys(pending.responses).length &&
+      seq <= this.data.seq;
+    if (seq !== this.data.seq && !sameWindow) {
       this.adapter.send(clientId, {
         t: 'error',
         code: 'STALE_SEQ',
@@ -502,20 +542,24 @@ export class RoomController {
       return;
     }
 
-    try {
-      this.commitAction(action);
-    } catch (err) {
+    const legal = getLegalActions(this.data.roundState, seat).find((a) => isSameAction(a, action));
+    if (!legal) {
       this.adapter.send(clientId, {
         t: 'error',
         code: 'ILLEGAL_ACTION',
-        message: err instanceof Error ? err.message : '不合法的動作',
+        message: '不合法的動作',
       });
+      return;
     }
+    this.commitAction(legal);
   }
 
   private commitAction(action: PlayerAction): void {
-    const prev = this.data.roundState!;
-    const { state, events } = applyAction(prev, action);
+    this.commitTransition(applyAction(this.data.roundState!, action));
+  }
+
+  private commitTransition({ state, events }: TransitionResult): void {
+    const continuingClaim = this.data.roundState!.phase === 'claim_window' && state.phase === 'claim_window';
     this.data.roundState = state;
     this.data.seq += 1;
 
@@ -533,7 +577,7 @@ export class RoomController {
       this.finalizeRound();
     }
 
-    this.scheduleNextTick();
+    this.scheduleNextTick(!continuingClaim);
     this.broadcastGameState(events);
   }
 
@@ -542,6 +586,7 @@ export class RoomController {
     const settlement = settleRound(state);
     this.data.settlement = settlement;
     this.data.phase = 'round_over';
+    this.ensureConnectedHost();
     this.data.turnDeadline = null;
     this.data.botDueAt = null;
     for (let i = 0; i < 4; i++) {
@@ -577,9 +622,20 @@ export class RoomController {
     const seat = this.findAutomatedPendingSeat();
     if (seat === null || !this.data.roundState) return false;
 
-    const bot = createHeuristicBot(this.data.botDifficulty, this.data.seq + seat * 31 + 7);
     const view = projectViewForSeat(this.data.roundState, seat);
-    const action = bot.chooseAction(view);
+    const legal = view.legalActions;
+    let action: PlayerAction | undefined;
+    try {
+      const bot = createHeuristicBot(this.data.botDifficulty, this.data.seq + seat * 31 + 7);
+      const choice = bot.chooseAction(view);
+      action = legal.find((candidate) => isSameAction(candidate, choice));
+    } catch {
+      // A failed strategy must not stop the only alarm driving this room.
+    }
+    action ??= legal.find((a) => a.type === 'pass') ??
+      legal.find((a) => a.type === 'discard' && a.tile === view.lastDrawnTile) ??
+      legal.find((a) => a.type === 'discard');
+    if (!action) return false;
     this.commitAction(action);
     return true;
   }
@@ -589,14 +645,7 @@ export class RoomController {
     if (!state || state.phase === 'round_over') return;
 
     if (state.phase === 'claim_window') {
-      const { state: next, events } = resolveClaimTimeout(state);
-      this.data.roundState = next;
-      this.data.seq += 1;
-      if (next.phase === 'round_over') {
-        this.finalizeRound();
-      }
-      this.scheduleNextTick();
-      this.broadcastGameState(events);
+      this.commitTransition(resolveClaimTimeout(state));
       return;
     }
 
@@ -614,31 +663,35 @@ export class RoomController {
     this.commitAction(preferred ?? discards[discards.length - 1]);
   }
 
-  private scheduleNextTick(): void {
+  private scheduleNextTick(newDecision = false): void {
     const state = this.data.roundState;
     if (!state || state.phase === 'round_over') {
       this.data.turnDeadline = null;
       this.data.botDueAt = null;
+      if (this.scheduledAt !== null) this.adapter.cancelAlarm?.();
+      this.scheduledAt = null;
       return;
     }
 
     const now = this.adapter.now();
+    if (newDecision || this.data.turnDeadline === null) {
+      const seconds = state.phase === 'claim_window' ? state.config.claimTimeoutSec : state.config.turnTimeoutSec;
+      this.data.turnDeadline = now + seconds * 1000;
+    }
+    if (newDecision) this.data.botDueAt = null;
     const autoSeat = this.findAutomatedPendingSeat();
     if (autoSeat !== null) {
       const delayMs = state.phase === 'claim_window' ? 350 : 600;
-      this.data.botDueAt = now + delayMs;
-      this.data.turnDeadline = null;
-      this.adapter.scheduleAlarm(this.data.botDueAt);
-      return;
+      this.data.botDueAt ??= now + delayMs;
+    } else {
+      this.data.botDueAt = null;
     }
 
-    this.data.botDueAt = null;
-    const timeoutSec =
-      state.phase === 'claim_window'
-        ? state.config.claimTimeoutSec
-        : state.config.turnTimeoutSec;
-    this.data.turnDeadline = now + timeoutSec * 1000;
-    this.adapter.scheduleAlarm(this.data.turnDeadline);
+    const due = Math.min(this.data.botDueAt ?? Infinity, this.data.turnDeadline);
+    if (due !== this.scheduledAt) {
+      this.adapter.scheduleAlarm(due);
+      this.scheduledAt = due;
+    }
   }
 
   private broadcastRoom(): void {
@@ -650,7 +703,7 @@ export class RoomController {
     }
   }
 
-  private broadcastGameState(events: GameEvent[]): void {
+  private broadcastGameState(events: GameEvent[], onlyClient?: string): void {
     const state = this.data.roundState;
     if (!state) return;
     const room = this.getSnapshot();
@@ -665,13 +718,16 @@ export class RoomController {
           }
         : null;
     for (const s of this.data.seats) {
-      if (s.kind === 'human' && s.clientId) {
+      if (s.kind === 'human' && s.clientId && (!onlyClient || s.clientId === onlyClient)) {
         this.adapter.send(s.clientId, {
           t: 'state',
           seq: this.data.seq,
           room,
           view: projectViewForSeat(state, s.seat),
-          events,
+          events: events
+            .filter((ev) => ev.type !== 'player_passed' || ev.seat === s.seat)
+            .map((ev) => ev.type === 'meld_declared' && ev.kind === 'kong_concealed' &&
+              ev.seat !== s.seat && state.phase !== 'round_over' ? { ...ev, tiles: [] } : ev),
           settlement: this.data.settlement,
           replay,
         });

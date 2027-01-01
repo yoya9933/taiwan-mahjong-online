@@ -6,16 +6,20 @@ const STORAGE_KEY = 'room_data';
 
 export class RoomDO extends DurableObject {
   private controller: RoomController | null = null;
+  private pendingAlarm: number | null | undefined;
   private sockets = new Map<string, WebSocket>();
 
-  private async ensureController(roomCode?: string): Promise<RoomController> {
+  private async ensureController(roomCode?: string, closingId?: string): Promise<RoomController> {
     if (this.controller) return this.controller;
 
     const stored = await this.ctx.storage.get<PersistedRoomData>(STORAGE_KEY);
+    if (this.controller) return this.controller;
     const code = stored?.roomCode ?? roomCode ?? 'UNKNOWN';
 
     // Re-hydrate hibernated sockets
-    const activeClientIds = new Set<string>();
+    // On a cold close the runtime may already have removed the socket.
+    // Restore its seat once so handleDisconnect can notify the other seats.
+    const activeClientIds = new Set<string>(closingId ? [closingId] : []);
     for (const ws of this.ctx.getWebSockets()) {
       const tags = this.ctx.getTags(ws);
       if (tags.length > 0) {
@@ -37,7 +41,10 @@ export class RoomDO extends DurableObject {
           }
         },
         scheduleAlarm: (atTimestampMs: number) => {
-          void this.ctx.storage.setAlarm(atTimestampMs);
+          this.pendingAlarm = atTimestampMs;
+        },
+        cancelAlarm: () => {
+          this.pendingAlarm = null;
         },
         now: () => Date.now(),
         randomToken: () => crypto.randomUUID(),
@@ -51,7 +58,14 @@ export class RoomDO extends DurableObject {
 
   private async persist(): Promise<void> {
     if (!this.controller) return;
-    await this.ctx.storage.put(STORAGE_KEY, this.controller.exportState());
+    // Coalesce wake-up and transition requests. Issue both storage writes
+    // before yielding so the room and its alarm use the same write batch.
+    const alarm = this.pendingAlarm;
+    this.pendingAlarm = undefined;
+    const write = this.ctx.storage.put(STORAGE_KEY, this.controller.exportState());
+    const schedule = alarm === undefined ? undefined :
+      alarm === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(alarm);
+    await Promise.all([write, schedule]);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -59,8 +73,9 @@ export class RoomDO extends DurableObject {
     const codeParam = url.searchParams.get('code')?.toUpperCase() || undefined;
     const ctrl = await this.ensureController(codeParam);
 
+    if (this.pendingAlarm !== undefined || url.pathname === '/init') await this.persist();
+
     if (request.method === 'POST' && url.pathname === '/init') {
-      await this.persist();
       return Response.json({ ok: true, room: ctrl.getSnapshot() });
     }
 
@@ -88,11 +103,10 @@ export class RoomDO extends DurableObject {
     const ctrl = await this.ensureController();
     this.sockets.set(clientId, ws);
 
+    let parsed: C2SMessage;
     try {
       const raw = typeof message === 'string' ? message : new TextDecoder().decode(message);
-      const parsed = JSON.parse(raw) as C2SMessage;
-      ctrl.handleMessage(clientId, parsed);
-      await this.persist();
+      parsed = JSON.parse(raw) as C2SMessage;
     } catch {
       try {
         ws.send(
@@ -105,16 +119,18 @@ export class RoomDO extends DurableObject {
       } catch {
         // Ignore
       }
+      return;
     }
+    ctrl.handleMessage(clientId, parsed);
+    if (parsed?.t !== 'ping' || this.pendingAlarm !== undefined) await this.persist();
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
     const tags = this.ctx.getTags(ws);
     const clientId = tags[0];
     if (!clientId) return;
+    const ctrl = await this.ensureController(undefined, clientId);
     this.sockets.delete(clientId);
-
-    const ctrl = await this.ensureController();
     ctrl.handleDisconnect(clientId);
     await this.persist();
   }
@@ -125,6 +141,7 @@ export class RoomDO extends DurableObject {
 
   async alarm(): Promise<void> {
     const ctrl = await this.ensureController();
+    this.pendingAlarm = undefined;
     ctrl.handleAlarm();
     await this.persist();
   }

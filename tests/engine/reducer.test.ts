@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyAction,
+  calculateShanten,
+  canWinHand,
   createRound,
+  drawableRemaining,
   getLegalActions,
+  getWaitingTiles,
   isFlower,
   projectViewForSeat,
   resolveClaimTimeout,
+  resolveClaimResponses,
+  settleRound,
   STANDARD_TW16_CONFIG,
   tileKindOf,
   TOTAL_TILE_COUNT,
@@ -86,6 +92,105 @@ function makeControlledState(hands: [TileKind[], TileKind[], TileKind[], TileKin
 }
 
 describe('reducer and Taiwan 16-tile rules', () => {
+  it.each([0, 1, 2, 3] as const)('tracks the actual extra tile of dealer %i through flower chains', (dealer) => {
+    let extraFlowers = 0;
+    for (let i = 0; i < 128; i++) {
+      const { state } = createRound({ seed: `opening-${i}`, dealer });
+      const queue = state.players[dealer].flowers;
+      let expected = state.wall[64];
+      if (isFlower(tileKindOf(expected))) extraFlowers++;
+      while (isFlower(tileKindOf(expected))) {
+        const index = queue.indexOf(expected);
+        expect(index).toBeGreaterThanOrEqual(0);
+        expected = state.wall[143 - index];
+      }
+      expect(state.lastDrawnTile).toBe(expected);
+      expect(state.players[dealer].hand).toContain(expected);
+    }
+    expect(extraFlowers).toBeGreaterThan(0);
+  });
+
+  it('keeps flowers out of both the deal and later draws when disabled', () => {
+    let { state } = createRound({ seed: 'without-flowers', config: { flowersEnabled: false } });
+    expect(state.wall).toHaveLength(136);
+    expect(drawableRemaining(state)).toBe(55);
+    while (state.phase !== 'round_over') {
+      state = state.pendingClaim ? resolveClaimTimeout(state).state :
+        applyAction(state, { type: 'discard', seat: state.turn, tile: state.lastDrawnTile! }).state;
+    }
+    expect(state.result?.winType).toBe('exhaustive_draw');
+    expect(state.players.flatMap((p) => p.flowers)).toEqual([]);
+    expect(new Set(collectAllAccountedTiles(state)).size).toBe(136);
+  });
+
+  it.each([true, false])('declining a win for chow cannot turn it into self draw (strict=%s)', (strict) => {
+    const s = makeControlledState([[1], [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 27, 27], [], []]);
+    s.config.strictFuriten = strict;
+    const claim = applyAction(s, { type: 'discard', seat: 0, tile: s.lastDrawnTile! }).state;
+    const legal = getLegalActions(claim, 1);
+    expect(legal.some((a) => a.type === 'win_discard')).toBe(true);
+    const after = applyAction(claim, legal.find((a) => a.type === 'chow')!).state;
+    expect(after.players[1].furitenUntilDraw).toBe(strict);
+    expect(after.lastDrawnTile).toBeNull();
+    expect(getLegalActions(after, 1).some((a) => a.type === 'win_self')).toBe(false);
+  });
+
+  it('allows only a win or pass on the last discard, even with chow and pung available', () => {
+    const s = makeControlledState([[1], [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 27, 27], [1, 1], []]);
+    s.wallHead = s.wallTail - 15;
+    const claim = applyAction(s, { type: 'discard', seat: 0, tile: s.lastDrawnTile! }).state;
+    expect(getLegalActions(claim, 1).map((a) => a.type)).toEqual(['win_discard', 'pass']);
+    expect(getLegalActions(claim, 2)).toEqual([]);
+    const legacy = { ...s, config: { ...s.config, lastDiscardWinOnly: false } };
+    const old = applyAction(legacy, { type: 'discard', seat: 0, tile: s.lastDrawnTile! }).state;
+    expect(getLegalActions(old, 2).map((a) => a.type)).toEqual(['pung', 'pass']);
+    expect(resolveClaimTimeout(claim).state.result?.winType).toBe('exhaustive_draw');
+    const won = applyAction(claim, { type: 'win_discard', seat: 1 }).state;
+    expect(settleRound(won).winners[0].breakdown.items.map((i) => i.id)).toContain('river_fish');
+  });
+
+  it('chains flowers after a concealed kong, respecting the last drawable tile', () => {
+    const s = makeControlledState([[27, 27, 27, 27, 0, 1, 2, 3, 4, 5, 9, 10, 11, 18, 19, 20, 28], [], [], []]);
+    const kong = getLegalActions(s, 0).find((a) => a.type === 'kong_concealed')!;
+    s.wall = [...s.wall.filter((id) => ![113, 136, 137].includes(id)), 113, 136, 137];
+    s.wallHead = s.wallTail - 18;
+    const after = applyAction(s, kong).state;
+    expect(after.players[0].flowers).toEqual([137, 136]);
+    expect(after.lastDrawnTile).toBe(113);
+    const win = applyAction(after, { type: 'win_self', seat: 0 }).state;
+    expect(settleRound(win).winners[0].breakdown.items.map((i) => i.id)).toEqual(
+      expect.arrayContaining(['menqing_self_draw', 'kong_bloom', 'sea_moon']),
+    );
+    s.wallHead++;
+    const draw = applyAction(s, kong).state;
+    expect(draw.result?.winType).toBe('exhaustive_draw');
+    expect(draw.wallTail - draw.wallHead + 1).toBe(16);
+  });
+
+  it('wins on the eighth flower at the wall limit before trying another replacement', () => {
+    const s = makeControlledState([[27], [], [], []]);
+    s.players[1].flowers = [136, 137, 138, 139, 140, 141, 142];
+    s.wall = [143, ...s.wall.filter((id) => id < 136).slice(0, 16)];
+    s.wallTail = 16;
+    const { state, events } = applyAction(s, { type: 'discard', seat: 0, tile: s.lastDrawnTile! });
+    expect(state.result).toEqual({ winType: 'eight_flowers', winners: [1], winningTile: 143 });
+    expect(events.at(-1)).toMatchObject({ type: 'self_win', seat: 1, isEightFlowers: true });
+    expect(drawableRemaining(state)).toBe(0);
+    expect(settleRound(state).netDeltas).toEqual([-1200, 3400, -1100, -1100]);
+    expect(s.players[1].flowers).toHaveLength(7);
+  });
+
+  it('handles five melds and excludes impossible fifth copies from waits and wins', () => {
+    expect(calculateShanten([0], 5)).toBe(0);
+    expect(calculateShanten([108, 109, 110, 111], 4)).toBe(1);
+    expect(calculateShanten([0, 1, 2, 3, 4, 8, 12], 3)).toBe(0);
+    expect(calculateShanten([0, 4], 5)).toBe(0);
+    expect(calculateShanten([0, 1], 5)).toBe(-1);
+    expect(getWaitingTiles([0], 5)).toEqual([0]);
+    expect(getWaitingTiles([0], 5, false, [{ tiles: [1, 2, 3] }])).toEqual([]);
+    expect(canWinHand([0, 1, 2, 3, 0], 4)).toBe(false);
+  });
+
   it('deals 17 tiles to dealer, 16 to others, replaces all flowers, and conserves all 144 tiles', () => {
     const { state } = createRound({ seed: 'deal-seed-01', dealer: 1 });
     expect(state.phase).toBe('self_action');
@@ -137,6 +242,27 @@ describe('reducer and Taiwan 16-tile rules', () => {
     expect(new Set(collectAllAccountedTiles(s2)).size).toBe(144);
   });
 
+  it.each([0, 1, 2, 3] as const)('resolves wins, kong and chow in seat order from seat %i', (fromSeat) => {
+    const [near, mid, far] = [1, 2, 3].map((offset) => (fromSeat + offset) % 4 as Seat);
+    const window = {
+      kind: 'discard' as const, fromSeat, targetTile: 4,
+      eligibleSeats: [far, mid, near], winEligibleSeats: [near, far],
+      responses: {
+        [far]: { type: 'win_discard', seat: far },
+        [mid]: { type: 'kong_exposed', seat: mid, tiles: [5, 6, 7] },
+        [near]: { type: 'win_discard', seat: near },
+      },
+    } satisfies NonNullable<RoundState['pendingClaim']>;
+    expect(resolveClaimResponses(window, true)).toEqual({ kind: 'win', winners: [near, far] });
+    expect(resolveClaimResponses(window, false)).toEqual({ kind: 'win', winners: [near] });
+    expect(resolveClaimResponses({
+      ...window, responses: {
+        [near]: { type: 'chow', seat: near, tiles: [0, 8] },
+        [mid]: window.responses[mid],
+      },
+    }, true)).toEqual({ kind: 'meld', action: window.responses[mid] });
+  });
+
   it('handles multi-win vs intercept (一炮多響 vs 截胡)', () => {
     // Seat 0 discards 8p (kind 16). Seat 1 and Seat 3 are both waiting on 8p.
     const setup = (allowMultiWin: boolean) => {
@@ -166,39 +292,7 @@ describe('reducer and Taiwan 16-tile rules', () => {
     expect(intercept.result?.winners).toEqual([1]); // Seat 1 is closer CCW to Seat 0
   });
 
-  it('handles concealed kong, added kong, and robbing a kong (搶槓胡)', () => {
-    const s = makeControlledState([
-      [27, 27, 27, 27, 28, 0, 1, 2, 3, 4, 5, 9, 10, 11, 18, 19, 20],
-      [28, 0, 1, 2, 3, 4, 5, 9, 10, 11, 12, 13, 14, 15, 16, 17],
-      [29, 29, 29, 6, 7, 8, 12, 13, 14, 18, 19, 20, 24, 25, 26, 31],
-      [30, 30, 30, 6, 7, 8, 15, 16, 17, 21, 22, 23, 24, 25, 26, 32],
-    ]);
-    // Put a pung of 28 (南) on seat 0, and leave one 28 in hand for kong_added
-    s.players[0].hand = s.players[0].hand.slice(0, 14);
-    s.players[0].melds = [
-      {
-        kind: 'pung',
-        tiles: [28 * 4 + 1, 28 * 4 + 2, 28 * 4 + 3],
-        fromSeat: 1,
-        claimedTile: 28 * 4 + 1,
-      },
-    ];
-    // Fix seat 1 hand so tile conservation stays valid (replace 28*4+1 with unused tile)
-    const extraTile = s.wall.shift()!;
-    s.players[1].hand[0] = extraTile;
-    // Wait: seat 1 should wait on 28 (南) as a pair! Let's give seat 1: [28*4+something? No, all 4 of 28 are on seat 0!]
-    // Let's instead give seat 0 pung of 33 (白) + 1 in hand, and seat 1 waiting on 33!
-    const s2 = makeControlledState([
-      [0, 1, 2, 3, 4, 5, 9, 10, 11, 18, 19, 20, 27, 33], // 14 tiles
-      [0, 1, 2, 3, 4, 5, 9, 10, 11, 12, 13, 14, 15, 16, 17, 33], // waiting on 33 pair!
-      [6, 7, 8, 12, 13, 14, 18, 19, 20, 21, 22, 23, 24, 25, 26, 31],
-      [6, 7, 8, 15, 16, 17, 21, 22, 23, 24, 25, 26, 29, 29, 30, 30],
-    ]);
-    // Move 3 copies of 33 from wall into seat 0's pung meld (removing 3 tiles from wall)
-    const whiteIds = s2.wall.filter((id) => tileKindOf(id) === 33);
-    // Actually makeControlledState put 2 copies of 33 into hands, so 2 remain in wall -> wait, 3+1+1 = 5!
-    // Pung (3) + 1 in hand (for kong_added) = 4 copies total! So seat 1 cannot ALSO have a copy of 33 if seat 1 needs a pair!
-    // Seat 1 can complete a CHOW on rob_kong! Give seat 1: 4m, 5m waiting on 6m (kind 5)!
+  it('settles a robbed added kong or draws from the tail if all pass', () => {
     const sRob = makeControlledState([
       [0, 1, 2, 9, 10, 11, 18, 19, 20, 27, 27, 28, 28, 5], // has 1 copy of 6m (kind 5)
       [0, 1, 2, 9, 10, 11, 18, 19, 20, 21, 22, 23, 3, 4, 31, 31], // waits on 3m or 6m (kind 5)!
@@ -232,6 +326,12 @@ describe('reducer and Taiwan 16-tile rules', () => {
     const end = applyAction(cw, robWin).state;
     expect(end.phase).toBe('round_over');
     expect(end.result?.winType).toBe('rob_kong');
+    expect(settleRound(end).winners[0].breakdown.items.map((i) => i.id)).toContain('rob_kong');
+    const passed = resolveClaimTimeout(cw).state;
+    expect(passed.players[0].melds[0].kind).toBe('kong_added');
+    expect(passed.lastDrawWasKongReplacement).toBe(true);
+    expect(passed.turn).toBe(0);
+    expect(new Set(collectAllAccountedTiles(passed)).size).toBe(144);
     expect(end.result?.winners).toEqual([1]);
     expect(end.players[0].melds[0].kind).toBe('pung'); // stayed pung because robbed!
     expect(new Set(collectAllAccountedTiles(end)).size).toBe(144);

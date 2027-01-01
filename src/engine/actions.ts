@@ -28,7 +28,7 @@ export function getLegalActions(state: RoundState, seat: Seat): PlayerAction[] {
   const player = state.players[seat];
   const actions: PlayerAction[] = [];
 
-  if (canWinHand(player.hand, player.melds.length, state.config.allowLigu)) {
+  if (state.lastDrawnTile !== null && canWinHand(player.hand, player.melds.length, state.config.allowLigu)) {
     actions.push({ type: 'win_self', seat });
   }
 
@@ -77,7 +77,7 @@ export function getLegalActions(state: RoundState, seat: Seat): PlayerAction[] {
 }
 
 function sameTiles(a: readonly TileId[], b: readonly TileId[]): boolean {
-  if (a.length !== b.length) return false;
+  if (!Array.isArray(b) || a.length !== b.length || !b.every(Number.isInteger)) return false;
   const sa = [...a].sort((x, y) => x - y);
   const sb = [...b].sort((x, y) => x - y);
   for (let i = 0; i < sa.length; i++) {

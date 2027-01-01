@@ -52,11 +52,11 @@ export function scoreWin(ctx: WinContext): ScoreBreakdown {
   const handBeforeWin =
     ctx.winType === 'self_draw' ? removeOneTile(ctx.hand, ctx.winningTile) : [...ctx.hand];
 
-  const waitsBeforeWin = getWaitingTiles(handBeforeWin, ctx.melds.length, ctx.config.allowLigu);
+  const waitsBeforeWin = getWaitingTiles(handBeforeWin, ctx.melds.length, ctx.config.allowLigu, ctx.melds);
   const decompositions = getWinDecompositions(fullConcealedHand, ctx.melds.length);
   const isLigu = ctx.config.allowLigu && canWinLigu(fullConcealedHand, ctx.melds.length);
 
-  if (decompositions.length === 0 && !isLigu) {
+  if (!waitsBeforeWin.includes(tileKindOf(ctx.winningTile)) || (decompositions.length === 0 && !isLigu)) {
     throw new Error(`Cannot score non-winning hand for seat ${ctx.winnerSeat}`);
   }
 

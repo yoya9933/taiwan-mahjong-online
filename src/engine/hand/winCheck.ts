@@ -1,4 +1,4 @@
-import { REGULAR_KIND_COUNT, type TileId } from '../tiles';
+import { FLOWER_TILE_COUNT, REGULAR_KIND_COUNT, TOTAL_TILE_COUNT, type TileId } from '../tiles';
 import { countTiles, decomposeHand, hasValidDecomposition, type HandDecomposition } from './decompose';
 
 export const TOTAL_MELDS_TW16 = 5;
@@ -57,5 +57,6 @@ export function canWinHand(
 }
 
 export function isEightFlowersWin(flowers: readonly TileId[]): boolean {
-  return flowers.length === 8;
+  return flowers.length === FLOWER_TILE_COUNT && new Set(flowers).size === FLOWER_TILE_COUNT &&
+    flowers.every((id) => Number.isInteger(id) && id >= TOTAL_TILE_COUNT - FLOWER_TILE_COUNT && id < TOTAL_TILE_COUNT);
 }

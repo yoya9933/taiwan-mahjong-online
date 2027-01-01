@@ -100,6 +100,9 @@ describe('hand decomposition, winCheck, and waits', () => {
   });
 
   it('detects 8-flower win', () => {
+    for (const invalid of [135, 136, 142, 143.5, 144]) {
+      expect(isEightFlowersWin([136, 137, 138, 139, 140, 141, 142, invalid])).toBe(false);
+    }
     expect(isEightFlowersWin([136, 137, 138, 139, 140, 141, 142])).toBe(false);
     expect(isEightFlowersWin([136, 137, 138, 139, 140, 141, 142, 143])).toBe(true);
   });

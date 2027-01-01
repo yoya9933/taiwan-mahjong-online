@@ -465,7 +465,7 @@ export function getFaceTileTexture(kind: TileKind): Texture {
   if (cached) return cached;
 
   const canvas = renderFaceTileCanvas(kind);
-  const tex = Texture.from(canvas);
+  const tex = Texture.from(canvas, true);
   faceTextureCache.set(kind, tex);
   return tex;
 }
@@ -506,6 +506,13 @@ export function getBackTileTexture(): Texture {
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  backTextureCache = Texture.from(canvas);
+  backTextureCache = Texture.from(canvas, true);
   return backTextureCache;
+}
+
+export function releaseTileTextures(): void {
+  for (const texture of faceTextureCache.values()) texture.destroy(true);
+  faceTextureCache.clear();
+  backTextureCache?.destroy(true);
+  backTextureCache = null;
 }

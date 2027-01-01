@@ -93,7 +93,7 @@ export function buildReplayTimeline(record: ReplayRecord): ReplayFrame[] {
     dealer: record.dealer,
     dealerStreak: record.dealerStreak,
     prevailingWind: record.prevailingWind,
-    config: record.config,
+    config: { ...record.config, lastDiscardWinOnly: record.config.lastDiscardWinOnly ?? false },
   });
 
   let curState = init.state;
