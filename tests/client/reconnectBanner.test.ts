@@ -1,7 +1,11 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ModalLayerStack } from '../../src/client/components/modalLayer';
+import {
+  isAnyModalOpen,
+  modalLayerStack,
+  ModalLayerStack,
+} from '../../src/client/components/modalLayer';
 import { ReconnectBanner } from '../../src/client/components/ReconnectBanner';
 
 describe('reconnect modal focus layering', () => {
@@ -24,6 +28,18 @@ describe('reconnect modal focus layering', () => {
     stack.remove(settlement);
     expect(stack.size).toBe(0);
     expect(stack.isTop(settlement)).toBe(false);
+  });
+
+  it('reports whether any modal layer is currently open for table shortcut pausing', () => {
+    expect(isAnyModalOpen()).toBe(false);
+    const token = Symbol('reconnect');
+    modalLayerStack.push(token);
+    try {
+      expect(isAnyModalOpen()).toBe(true);
+    } finally {
+      modalLayerStack.remove(token);
+    }
+    expect(isAnyModalOpen()).toBe(false);
   });
 
   it('renders reconnect as an alertdialog with a primary bordered action and leave option', () => {

@@ -1,7 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { ModalLayerStack } from './modalLayer';
-
-const modalStack = new ModalLayerStack<symbol>();
+import { modalLayerStack } from './modalLayer';
 
 const FOCUSABLE_SELECTOR = [
   'button:not([disabled])',
@@ -48,7 +46,7 @@ export function ModalShell({
     const previouslyFocused =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
-    modalStack.push(token);
+    modalLayerStack.push(token);
 
     const getFocusable = (): HTMLElement[] => {
       if (!dialog) return [];
@@ -65,7 +63,7 @@ export function ModalShell({
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!modalStack.isTop(token)) return;
+      if (!modalLayerStack.isTop(token)) return;
 
       if (event.key === 'Escape') {
         if (closeOnEscapeRef.current && onCloseRef.current) {
@@ -100,7 +98,7 @@ export function ModalShell({
     };
 
     const handleFocusIn = (event: FocusEvent) => {
-      if (!modalStack.isTop(token)) return;
+      if (!modalLayerStack.isTop(token)) return;
       const target = event.target;
       if (!(target instanceof Node) || dialog?.contains(target)) return;
       const focusable = getFocusable();
@@ -113,7 +111,7 @@ export function ModalShell({
     return () => {
       document.removeEventListener('keydown', handleKeyDown, true);
       document.removeEventListener('focusin', handleFocusIn, true);
-      modalStack.remove(token);
+      modalLayerStack.remove(token);
       if (previouslyFocused && previouslyFocused.isConnected) {
         previouslyFocused.focus();
       }

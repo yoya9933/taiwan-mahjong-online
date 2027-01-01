@@ -18,3 +18,9 @@ export class ModalLayerStack<T> {
     return this.entries.length;
   }
 }
+
+export const modalLayerStack = new ModalLayerStack<symbol>();
+
+export function isAnyModalOpen(): boolean {
+  return modalLayerStack.size > 0;
+}
