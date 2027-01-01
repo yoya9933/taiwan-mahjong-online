@@ -18,6 +18,7 @@ import { computeTenpaiHints } from './tenpaiHints';
 import { soundEngine } from './audio/soundEngine';
 import { getCharacterById, type CharacterProfile } from './characters';
 import {
+  createStoredSession,
   decideReconnect,
   isFatalJoinErrorCode,
   parseStoredSession,
@@ -261,12 +262,14 @@ export function useOnlineRoom() {
             setError(null);
             setMySeat(msg.seat);
             setRoom(msg.room);
-            writeStoredSession({
-              roomCode: msg.room.roomCode,
-              token: msg.token,
-              name,
-              characterId,
-            });
+            writeStoredSession(
+              createStoredSession({
+                roomCode: msg.room.roomCode,
+                token: msg.token,
+                name,
+                characterId,
+              }),
+            );
           } else if (msg.t === 'room') {
             setRoom(msg.room);
           } else if (msg.t === 'state') {

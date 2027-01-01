@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { ModalLayerStack } from './modalLayer';
 
-const modalStack: symbol[] = [];
+const modalStack = new ModalLayerStack<symbol>();
 
 const FOCUSABLE_SELECTOR = [
   'button:not([disabled])',
@@ -13,8 +14,11 @@ const FOCUSABLE_SELECTOR = [
 
 interface ModalShellProps {
   labelledBy: string;
+  describedBy?: string;
   className?: string;
   backdropClassName?: string;
+  role?: 'dialog' | 'alertdialog';
+  initialFocus?: 'dialog' | 'first-focusable';
   closeOnEscape?: boolean;
   onClose?: () => void;
   children: ReactNode;
@@ -22,8 +26,11 @@ interface ModalShellProps {
 
 export function ModalShell({
   labelledBy,
+  describedBy,
   className = '',
   backdropClassName = 'modal-backdrop',
+  role = 'dialog',
+  initialFocus = 'dialog',
   closeOnEscape = true,
   onClose,
   children,
@@ -42,7 +49,6 @@ export function ModalShell({
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     modalStack.push(token);
-    dialog?.focus();
 
     const getFocusable = (): HTMLElement[] => {
       if (!dialog) return [];
@@ -51,8 +57,15 @@ export function ModalShell({
       );
     };
 
+    const initial = getFocusable();
+    if (initialFocus === 'first-focusable' && initial.length > 0) {
+      initial[0].focus();
+    } else {
+      dialog?.focus();
+    }
+
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (modalStack[modalStack.length - 1] !== token) return;
+      if (!modalStack.isTop(token)) return;
 
       if (event.key === 'Escape') {
         if (closeOnEscapeRef.current && onCloseRef.current) {
@@ -87,7 +100,7 @@ export function ModalShell({
     };
 
     const handleFocusIn = (event: FocusEvent) => {
-      if (modalStack[modalStack.length - 1] !== token) return;
+      if (!modalStack.isTop(token)) return;
       const target = event.target;
       if (!(target instanceof Node) || dialog?.contains(target)) return;
       const focusable = getFocusable();
@@ -100,8 +113,7 @@ export function ModalShell({
     return () => {
       document.removeEventListener('keydown', handleKeyDown, true);
       document.removeEventListener('focusin', handleFocusIn, true);
-      const index = modalStack.indexOf(token);
-      if (index !== -1) modalStack.splice(index, 1);
+      modalStack.remove(token);
       if (previouslyFocused && previouslyFocused.isConnected) {
         previouslyFocused.focus();
       }
@@ -112,9 +124,10 @@ export function ModalShell({
     <div className={backdropClassName}>
       <section
         ref={dialogRef}
-        role="dialog"
+        role={role}
         aria-modal="true"
         aria-labelledby={labelledBy}
+        aria-describedby={describedBy}
         tabIndex={-1}
         className={className}
       >

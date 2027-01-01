@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_PLAYER_NAME,
   RECONNECT_BASE_DELAY_MS,
   RECONNECT_MAX_ATTEMPTS,
   RECONNECT_MAX_DELAY_MS,
+  createStoredSession,
   decideReconnect,
   isFatalJoinErrorCode,
+  normalizeSessionName,
   parseStoredSession,
   reconnectDelayMs,
   resolveManualReconnectSession,
@@ -65,6 +68,58 @@ describe('online connection recovery helpers', () => {
         }),
       ),
     ).toBeNull();
+  });
+
+  it('normalizes blank player names to the server default when storing or parsing sessions', () => {
+    expect(DEFAULT_PLAYER_NAME).toBe('雀士');
+    expect(normalizeSessionName('')).toBe('雀士');
+    expect(normalizeSessionName('   \t  ')).toBe('雀士');
+    expect(normalizeSessionName('  小美  ')).toBe('小美');
+    expect(normalizeSessionName('一二三四五六七八九十十一十二十三十四')).toHaveLength(16);
+
+    const storedFromBlankName = createStoredSession({
+      roomCode: 'abc123',
+      token: 'tok-blank',
+      name: '   ',
+      characterId: 'lin-qinghe',
+    });
+    expect(storedFromBlankName).toEqual({
+      roomCode: 'ABC123',
+      token: 'tok-blank',
+      name: '雀士',
+      characterId: 'lin-qinghe',
+    });
+    expect(parseStoredSession(JSON.stringify(storedFromBlankName))).toEqual(storedFromBlankName);
+    expect(
+      parseStoredSession(
+        JSON.stringify({
+          roomCode: 'ABC123',
+          token: 'tok-legacy',
+          name: '',
+          characterId: 'lin-qinghe',
+        }),
+      ),
+    ).toEqual({
+      roomCode: 'ABC123',
+      token: 'tok-legacy',
+      name: '雀士',
+      characterId: 'lin-qinghe',
+    });
+    expect(
+      parseStoredSession(
+        JSON.stringify({
+          roomCode: 'ABC123',
+          token: 'tok-legacy',
+          name: ' \t ',
+          characterId: 'lin-qinghe',
+        }),
+      ),
+    ).toEqual({
+      roomCode: 'ABC123',
+      token: 'tok-legacy',
+      name: '雀士',
+      characterId: 'lin-qinghe',
+    });
   });
 
   it('applies bounded exponential backoff for reconnect attempts', () => {

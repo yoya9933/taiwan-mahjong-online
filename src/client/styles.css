@@ -1426,55 +1426,51 @@ body,
   font-weight: 600;
 }
 
-.table-reconnect-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgba(4, 10, 18, 0.58);
-  backdrop-filter: blur(3px);
-  pointer-events: none;
+.reconnect-backdrop {
+  z-index: 80;
+  background: rgba(4, 10, 18, 0.72);
 }
 
-.table-reconnect-overlay .reconnect-banner {
-  width: min(560px, 100%);
-  pointer-events: auto;
+.reconnect-modal {
+  width: min(500px, 100%);
+  background: linear-gradient(155deg, rgba(20, 38, 56, 0.97), rgba(10, 20, 32, 0.98));
+  border: 1.5px solid rgba(253, 224, 71, 0.75);
+  border-radius: 22px;
+  padding: 24px;
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.75);
 }
 
 .reconnect-banner {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-  padding: 14px 16px;
-  border-radius: 14px;
-  border: 1.5px solid rgba(253, 224, 71, 0.8);
-  background: rgba(17, 28, 40, 0.97);
+  flex-direction: column;
+  gap: 18px;
   color: var(--ivory);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
 }
 
 .reconnect-banner-copy {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 6px;
 }
 
 .reconnect-banner strong {
   color: #fde047;
-  font-size: 0.96rem;
+  font-size: 1.1rem;
   font-weight: 800;
 }
 
 .reconnect-banner p {
   margin: 0;
   color: rgba(246, 242, 233, 0.88);
-  font-size: 0.84rem;
-  line-height: 1.5;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.reconnect-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .btn-reconnect {
@@ -1489,6 +1485,12 @@ body,
   cursor: pointer;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
   transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.reconnect-leave-btn {
+  padding: 10px 20px;
+  font: inherit;
+  font-weight: 700;
 }
 
 .btn-reconnect:hover {
@@ -2807,12 +2809,12 @@ body,
 }
 
 @media (max-width: 600px) {
-  .reconnect-banner {
+  .reconnect-actions {
     flex-direction: column;
-    align-items: stretch;
   }
 
-  .btn-reconnect {
+  .reconnect-actions .btn-reconnect,
+  .reconnect-actions .reconnect-leave-btn {
     width: 100%;
   }
 }

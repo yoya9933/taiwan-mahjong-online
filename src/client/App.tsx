@@ -372,12 +372,6 @@ export function App() {
         />
       )}
 
-      {isOnlinePlaying && online.reconnectExhausted && (
-        <div className="table-reconnect-overlay">
-          <ReconnectBanner onReconnect={online.manualReconnect} />
-        </div>
-      )}
-
       {activeSettlement && !isPlayingWinAnim && (
         <SettlementModal
           view={view}
@@ -390,6 +384,10 @@ export function App() {
           onNextRound={activeNextRound}
           onLeave={activeLeave}
         />
+      )}
+
+      {isOnlinePlaying && online.reconnectExhausted && (
+        <ReconnectBanner onReconnect={online.manualReconnect} onLeave={online.leaveRoom} />
       )}
     </div>
   );

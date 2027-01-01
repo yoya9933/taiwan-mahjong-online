@@ -10,8 +10,27 @@ export interface StoredSession {
 export const RECONNECT_BASE_DELAY_MS = 1000;
 export const RECONNECT_MAX_DELAY_MS = 12000;
 export const RECONNECT_MAX_ATTEMPTS = 8;
+export const DEFAULT_PLAYER_NAME = '雀士';
 
 const FATAL_JOIN_ERROR_CODES = new Set(['ROOM_IN_PROGRESS', 'ROOM_FULL', 'SESSION_REPLACED']);
+
+export function normalizeSessionName(name: string): string {
+  return name.trim().slice(0, 16) || DEFAULT_PLAYER_NAME;
+}
+
+export function createStoredSession(params: {
+  roomCode: string;
+  token: string;
+  name: string;
+  characterId: string;
+}): StoredSession {
+  return {
+    roomCode: params.roomCode.trim().toUpperCase(),
+    token: params.token,
+    name: normalizeSessionName(params.name),
+    characterId: params.characterId.trim(),
+  };
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -36,14 +55,14 @@ export function parseStoredSession(raw: string | null): StoredSession | null {
     return null;
   }
   const normalizedRoomCode = roomCode.trim().toUpperCase();
-  if (!normalizedRoomCode || !token.trim() || !name.trim() || !characterId.trim()) {
+  if (!normalizedRoomCode || !token.trim() || !characterId.trim()) {
     return null;
   }
   return {
     roomCode: normalizedRoomCode,
     token,
-    name,
-    characterId,
+    name: normalizeSessionName(name),
+    characterId: characterId.trim(),
   };
 }
 

@@ -68,7 +68,7 @@ export function WaitingRoom({
 
         {error && <div className="error-banner">{error}</div>}
         {reconnectExhausted && onManualReconnect && (
-          <ReconnectBanner onReconnect={onManualReconnect} />
+          <ReconnectBanner onReconnect={onManualReconnect} onLeave={onLeave} />
         )}
 
         <div className="waiting-seats-grid">
