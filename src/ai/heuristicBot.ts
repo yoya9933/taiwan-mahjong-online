@@ -286,6 +286,9 @@ function chooseBestDiscard(
   seen: readonly number[],
   difficulty: BotDifficulty,
 ): Extract<PlayerAction, { type: 'discard' }> {
+  if (discardActions.length === 0) {
+    throw new Error('chooseBestDiscard requires at least one discard action');
+  }
   const openMeldCount = view.players[view.viewerSeat].melds.length;
   const handCounts = countTiles(view.hand);
 
@@ -319,6 +322,7 @@ function evaluatePostClaimBestShanten(
   removedTiles: readonly TileId[],
   newOpenMeldCount: number,
   seen: readonly number[],
+  allowLigu: boolean,
 ): { shanten: number; ukeire: number } {
   const remaining = handIds.filter((id) => !removedTiles.includes(id));
   const counts = countTiles(remaining);
@@ -333,9 +337,9 @@ function evaluatePostClaimBestShanten(
     seenKinds.add(k);
 
     counts[k]--;
-    const sh = calculateShantenFromCounts(counts, newOpenMeldCount, false);
-    if (sh < bestShanten || (sh === bestShanten && sh <= 1)) {
-      const uk = computeUkeire(counts, newOpenMeldCount, sh, seen, false);
+    const sh = calculateShantenFromCounts(counts, newOpenMeldCount, allowLigu);
+    if (sh <= bestShanten) {
+      const uk = computeUkeire(counts, newOpenMeldCount, sh, seen, allowLigu);
       if (sh < bestShanten || uk > bestUkeire) {
         bestShanten = sh;
         bestUkeire = uk;
@@ -364,7 +368,9 @@ export function createHeuristicBot(difficulty: BotDifficulty, seed = 42): Mahjon
 
       if (difficulty === 'easy') {
         if (view.phase === 'claim_window') {
-          const melds = legal.filter((a) => a.type === 'pung' || a.type === 'chow');
+          const melds = legal.filter(
+            (a) => a.type === 'pung' || a.type === 'chow' || a.type === 'kong_exposed',
+          );
           if (melds.length > 0 && rng() < 0.25) {
             return melds[Math.floor(rng() * melds.length)];
           }
@@ -374,6 +380,7 @@ export function createHeuristicBot(difficulty: BotDifficulty, seed = 42): Mahjon
         const discards = legal.filter(
           (a): a is Extract<PlayerAction, { type: 'discard' }> => a.type === 'discard',
         );
+        if (discards.length === 0) return legal[0];
         const handCounts = countTiles(view.hand);
         let best = discards[0];
         let lowestKeep = Infinity;
@@ -403,10 +410,12 @@ export function createHeuristicBot(difficulty: BotDifficulty, seed = 42): Mahjon
         for (const kong of kongs) {
           const removeSet = kong.type === 'kong_concealed' ? kong.tiles : [kong.tile];
           const remaining = view.hand.filter((id) => !removeSet.includes(id));
+          const nextOpenMeldCount =
+            kong.type === 'kong_added' ? openMeldCount : openMeldCount + 1;
           const nextShanten = calculateShantenFromCounts(
             countTiles(remaining),
-            kong.type === 'kong_added' ? openMeldCount : openMeldCount + 1,
-            false,
+            nextOpenMeldCount,
+            allowLigu,
           );
           if (nextShanten <= currentShanten) {
             return kong;
@@ -416,6 +425,7 @@ export function createHeuristicBot(difficulty: BotDifficulty, seed = 42): Mahjon
         const discards = legal.filter(
           (a): a is Extract<PlayerAction, { type: 'discard' }> => a.type === 'discard',
         );
+        if (discards.length === 0) return legal[0];
         return chooseBestDiscard(view, discards, seen, difficulty);
       }
 
@@ -433,7 +443,11 @@ export function createHeuristicBot(difficulty: BotDifficulty, seed = 42): Mahjon
       for (const action of legal) {
         if (action.type === 'kong_exposed') {
           const remaining = view.hand.filter((id) => !action.tiles.includes(id));
-          const sh = calculateShantenFromCounts(countTiles(remaining), openMeldCount + 1, false);
+          const sh = calculateShantenFromCounts(
+            countTiles(remaining),
+            openMeldCount + 1,
+            allowLigu,
+          );
           if (sh < bestShanten) {
             bestShanten = sh;
             bestClaim = action;
@@ -444,6 +458,7 @@ export function createHeuristicBot(difficulty: BotDifficulty, seed = 42): Mahjon
             action.tiles,
             openMeldCount + 1,
             seen,
+            allowLigu,
           );
           const strictlyBetter = res.shanten < bestShanten;
           const sameTenpaiBetterWaits =

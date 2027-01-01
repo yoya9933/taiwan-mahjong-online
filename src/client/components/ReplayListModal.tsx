@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  buildReplayTimeline,
   deleteReplay,
   listReplays,
   parseReplayJson,
@@ -22,6 +23,7 @@ export function ReplayListModal({ onSelectReplay, onClose }: ReplayListModalProp
   const handleImport = () => {
     try {
       const rec = parseReplayJson(importText);
+      buildReplayTimeline(rec);
       const next = saveReplay(rec);
       setReplays(next);
       setImportText('');

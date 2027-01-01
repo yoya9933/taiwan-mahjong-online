@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+import {
+  RECONNECT_BASE_DELAY_MS,
+  RECONNECT_MAX_ATTEMPTS,
+  RECONNECT_MAX_DELAY_MS,
+  decideReconnect,
+  isFatalJoinErrorCode,
+  parseStoredSession,
+  reconnectDelayMs,
+} from '../../src/client/onlineConnection';
+
+describe('online connection recovery helpers', () => {
+  it('validates and normalizes stored session payloads', () => {
+    expect(
+      parseStoredSession(
+        JSON.stringify({
+          roomCode: 'abc123',
+          token: ' tok-1 ',
+          name: '玩家',
+          characterId: 'lin-qinghe',
+        }),
+      ),
+    ).toEqual({
+      roomCode: 'ABC123',
+      token: ' tok-1 ',
+      name: '玩家',
+      characterId: 'lin-qinghe',
+    });
+
+    expect(parseStoredSession(null)).toBeNull();
+    expect(parseStoredSession('')).toBeNull();
+    expect(parseStoredSession('{')).toBeNull();
+    expect(parseStoredSession('null')).toBeNull();
+    expect(parseStoredSession('[]')).toBeNull();
+    expect(parseStoredSession(JSON.stringify({ roomCode: 'ABC123', token: 't' }))).toBeNull();
+    expect(
+      parseStoredSession(
+        JSON.stringify({
+          roomCode: 123,
+          token: 't',
+          name: 'n',
+          characterId: 'c',
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      parseStoredSession(
+        JSON.stringify({
+          roomCode: '   ',
+          token: 't',
+          name: 'n',
+          characterId: 'c',
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      parseStoredSession(
+        JSON.stringify({
+          roomCode: 'ABC123',
+          token: '',
+          name: 'n',
+          characterId: 'c',
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('applies bounded exponential backoff for reconnect attempts', () => {
+    expect(reconnectDelayMs(-3)).toBe(RECONNECT_BASE_DELAY_MS);
+    expect(reconnectDelayMs(Number.NaN)).toBe(RECONNECT_BASE_DELAY_MS);
+    expect(reconnectDelayMs(0)).toBe(RECONNECT_BASE_DELAY_MS);
+    expect(reconnectDelayMs(0.9)).toBe(RECONNECT_BASE_DELAY_MS);
+    expect(reconnectDelayMs(1)).toBe(RECONNECT_BASE_DELAY_MS * 2);
+    expect(reconnectDelayMs(2)).toBe(RECONNECT_BASE_DELAY_MS * 4);
+    expect(reconnectDelayMs(10)).toBe(RECONNECT_MAX_DELAY_MS);
+    expect(reconnectDelayMs(1000)).toBe(RECONNECT_MAX_DELAY_MS);
+  });
+
+  it('only reconnects when the stored session matches and the leave was not manual', () => {
+    const stored = { roomCode: 'ABC123' };
+
+    expect(
+      decideReconnect({
+        attempt: 0,
+        manualLeave: true,
+        roomCode: 'abc123',
+        stored,
+      }),
+    ).toEqual({ kind: 'stop' });
+
+    expect(
+      decideReconnect({
+        attempt: 0,
+        manualLeave: false,
+        roomCode: 'abc123',
+        stored: null,
+      }),
+    ).toEqual({ kind: 'stop' });
+
+    expect(
+      decideReconnect({
+        attempt: 0,
+        manualLeave: false,
+        roomCode: 'abc123',
+        stored: { roomCode: 'OTHER1' },
+      }),
+    ).toEqual({ kind: 'stop' });
+
+    expect(
+      decideReconnect({
+        attempt: 0,
+        manualLeave: false,
+        roomCode: 'abc123',
+        stored,
+      }),
+    ).toEqual({
+      kind: 'retry',
+      delayMs: RECONNECT_BASE_DELAY_MS,
+      nextAttempt: 1,
+    });
+
+    expect(
+      decideReconnect({
+        attempt: 3,
+        manualLeave: false,
+        roomCode: 'ABC123',
+        stored: { roomCode: 'abc123' },
+      }),
+    ).toEqual({
+      kind: 'retry',
+      delayMs: RECONNECT_BASE_DELAY_MS * 8,
+      nextAttempt: 4,
+    });
+
+    expect(
+      decideReconnect({
+        attempt: RECONNECT_MAX_ATTEMPTS - 1,
+        manualLeave: false,
+        roomCode: 'ABC123',
+        stored,
+      }),
+    ).toEqual({
+      kind: 'retry',
+      delayMs: RECONNECT_MAX_DELAY_MS,
+      nextAttempt: RECONNECT_MAX_ATTEMPTS,
+    });
+
+    expect(
+      decideReconnect({
+        attempt: RECONNECT_MAX_ATTEMPTS,
+        manualLeave: false,
+        roomCode: 'ABC123',
+        stored,
+      }),
+    ).toEqual({ kind: 'exhausted' });
+  });
+
+  it('classifies fatal join errors', () => {
+    expect(isFatalJoinErrorCode('ROOM_IN_PROGRESS')).toBe(true);
+    expect(isFatalJoinErrorCode('ROOM_FULL')).toBe(true);
+    expect(isFatalJoinErrorCode('SESSION_REPLACED')).toBe(true);
+    expect(isFatalJoinErrorCode('INVALID_ACTION')).toBe(false);
+    expect(isFatalJoinErrorCode('')).toBe(false);
+  });
+});

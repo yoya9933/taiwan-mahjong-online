@@ -17,22 +17,20 @@ import type {
 import { computeTenpaiHints } from './tenpaiHints';
 import { soundEngine } from './audio/soundEngine';
 import { getCharacterById, type CharacterProfile } from './characters';
+import {
+  decideReconnect,
+  isFatalJoinErrorCode,
+  parseStoredSession,
+  type StoredSession,
+} from './onlineConnection';
 import { saveReplay, type ReplayRecord } from './replay/replayStore';
 import type { CalloutInfo, LastDiscardInfo } from './useSinglePlayerGame';
 
 const SESSION_KEY = 'twmj_online_session';
 
-interface StoredSession {
-  roomCode: string;
-  token: string;
-  name: string;
-  characterId: string;
-}
-
 function readStoredSession(): StoredSession | null {
   try {
-    const raw = window.sessionStorage.getItem(SESSION_KEY);
-    return raw ? (JSON.parse(raw) as StoredSession) : null;
+    return parseStoredSession(window.sessionStorage.getItem(SESSION_KEY));
   } catch {
     return null;
   }
@@ -149,6 +147,9 @@ export function useOnlineRoom() {
   const lastRoundNumRef = useRef<number>(0);
   const calloutTimerRef = useRef<number | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
+  const reconnectAttemptRef = useRef<number>(0);
+  const joinedRef = useRef<boolean>(false);
+  const stateReadyRef = useRef<boolean>(false);
   const manualLeaveRef = useRef<boolean>(false);
 
   const seatCharacters = useMemo((): [
@@ -192,6 +193,7 @@ export function useOnlineRoom() {
   }, [clearCalloutTimer]);
 
   const sendMessage = useCallback((msg: C2SMessage) => {
+    if (!joinedRef.current) return;
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(msg));
@@ -201,6 +203,8 @@ export function useOnlineRoom() {
   const closeSocket = useCallback(() => {
     requestRef.current?.abort();
     requestRef.current = null;
+    joinedRef.current = false;
+    stateReadyRef.current = false;
     if (reconnectTimerRef.current !== null) {
       window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
@@ -228,6 +232,7 @@ export function useOnlineRoom() {
       wsRef.current = ws;
 
       ws.onopen = () => {
+        if (wsRef.current !== ws) return;
         setStatus('connected');
         ws.send(
           JSON.stringify({
@@ -240,9 +245,11 @@ export function useOnlineRoom() {
       };
 
       ws.onmessage = (ev) => {
+        if (wsRef.current !== ws) return;
         try {
           const msg = JSON.parse(String(ev.data)) as S2CMessage;
           if (msg.t === 'welcome') {
+            joinedRef.current = true;
             setMySeat(msg.seat);
             setRoom(msg.room);
             writeStoredSession({
@@ -254,6 +261,9 @@ export function useOnlineRoom() {
           } else if (msg.t === 'room') {
             setRoom(msg.room);
           } else if (msg.t === 'state') {
+            joinedRef.current = true;
+            stateReadyRef.current = true;
+            reconnectAttemptRef.current = 0;
             seqRef.current = msg.seq;
             setRoom(msg.room);
             setPlayerView(msg.view);
@@ -325,9 +335,11 @@ export function useOnlineRoom() {
               triggerCallout(callout);
             }
           } else if (msg.t === 'error') {
-            if (['ROOM_IN_PROGRESS', 'ROOM_FULL', 'SESSION_REPLACED'].includes(msg.code)) {
+            if (isFatalJoinErrorCode(msg.code)) {
               closeSocket();
               clearCalloutTimer();
+              writeStoredSession(null);
+              reconnectAttemptRef.current = 0;
               lastRoundNumRef.current = 0;
               setActiveCallout(null);
               setIsDealing(false);
@@ -335,6 +347,10 @@ export function useOnlineRoom() {
               setStatus('idle');
               setRoom(null);
               setPlayerView(null);
+              setSettlement(null);
+              setSelectedTileId(null);
+              setLastDiscard(null);
+              setLastReplay(null);
             }
             setError(msg.message);
           }
@@ -344,18 +360,43 @@ export function useOnlineRoom() {
       };
 
       ws.onerror = () => {
+        if (wsRef.current !== ws) return;
         setError('連線至線上房間失敗，請確認已啟動 Cloudflare Worker (npm run dev:cloudflare)');
       };
 
       ws.onclose = () => {
-        if (manualLeaveRef.current) return;
+        if (wsRef.current !== ws) return;
+        wsRef.current = null;
+        joinedRef.current = false;
+        stateReadyRef.current = false;
         const stored = readStoredSession();
-        if (stored && stored.roomCode === roomCode.toUpperCase()) {
+        const decision = decideReconnect({
+          attempt: reconnectAttemptRef.current,
+          manualLeave: manualLeaveRef.current,
+          roomCode,
+          stored,
+        });
+        if (decision.kind === 'retry' && stored) {
+          reconnectAttemptRef.current = decision.nextAttempt;
           setStatus('reconnecting');
+          if (reconnectTimerRef.current !== null) {
+            window.clearTimeout(reconnectTimerRef.current);
+          }
           reconnectTimerRef.current = window.setTimeout(() => {
-            connectSocket(stored.roomCode, stored.name, stored.characterId, stored.token);
-          }, 1500);
+            reconnectTimerRef.current = null;
+            if (manualLeaveRef.current) return;
+            const latest = readStoredSession();
+            if (!latest || latest.roomCode !== stored.roomCode) {
+              setStatus('idle');
+              return;
+            }
+            connectSocket(latest.roomCode, latest.name, latest.characterId, latest.token);
+          }, decision.delayMs);
         } else {
+          if (decision.kind === 'exhausted') {
+            reconnectAttemptRef.current = 0;
+            setError('連線多次失敗，請確認網路狀態後重新加入房間');
+          }
           setStatus('idle');
         }
       };
@@ -383,6 +424,8 @@ export function useOnlineRoom() {
       soundEngine.unlock();
       setError(null);
       setStatus('connecting');
+      reconnectAttemptRef.current = 0;
+      seqRef.current = 0;
       closeSocket();
       const request = new AbortController();
       requestRef.current = request;
@@ -413,6 +456,8 @@ export function useOnlineRoom() {
       }
       setError(null);
       setStatus('connecting');
+      reconnectAttemptRef.current = 0;
+      seqRef.current = 0;
       closeSocket();
       const request = new AbortController();
       requestRef.current = request;
@@ -440,6 +485,8 @@ export function useOnlineRoom() {
     clearCalloutTimer();
     setLastReplay(null);
     writeStoredSession(null);
+    reconnectAttemptRef.current = 0;
+    seqRef.current = 0;
     lastRoundNumRef.current = 0;
     setStatus('idle');
     setRoom(null);
@@ -455,6 +502,7 @@ export function useOnlineRoom() {
 
   const dispatchAction = useCallback(
     (action: PlayerAction) => {
+      if (!joinedRef.current || !stateReadyRef.current) return;
       soundEngine.unlock();
       sendMessage({ t: 'action', seq: seqRef.current, action });
       setSelectedTileId(null);

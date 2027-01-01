@@ -1,12 +1,10 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { tileKindOf, type TileId } from '../engine';
 import { bgmEngine } from './audio/bgmEngine';
 import { ActionBar } from './components/ActionBar';
 import { AutoPlayDock } from './components/AutoPlayDock';
 import { CalloutBanner } from './components/CalloutBanner';
 import { LobbyScreen } from './components/LobbyScreen';
-import { ReplayListModal } from './components/ReplayListModal';
-import { ReplayViewer } from './components/ReplayViewer';
 import { SeatHud } from './components/SeatHud';
 import { SettlementModal } from './components/SettlementModal';
 import { TenpaiHintBar } from './components/TenpaiHintBar';
@@ -14,9 +12,26 @@ import { TurnPrompt } from './components/TurnPrompt';
 import { WaitingRoom } from './components/WaitingRoom';
 import { WinCelebrationOverlay } from './components/WinCelebrationOverlay';
 import type { ReplayRecord } from './replay/replayStore';
-import { MahjongTableCanvas } from './table/MahjongTableCanvas';
 import { useOnlineRoom } from './useOnlineRoom';
 import { useSinglePlayerGame } from './useSinglePlayerGame';
+
+const LazyReplayListModal = lazy(() =>
+  import('./components/ReplayListModal').then((module) => ({
+    default: module.ReplayListModal,
+  })),
+);
+
+const LazyReplayViewer = lazy(() =>
+  import('./components/ReplayViewer').then((module) => ({
+    default: module.ReplayViewer,
+  })),
+);
+
+const LazyMahjongTableCanvas = lazy(() =>
+  import('./table/MahjongTableCanvas').then((module) => ({
+    default: module.MahjongTableCanvas,
+  })),
+);
 
 export function App() {
   const single = useSinglePlayerGame();
@@ -183,7 +198,19 @@ export function App() {
 
   // 0. Interactive Replay Playback Mode
   if (activeReplay) {
-    return <ReplayViewer record={activeReplay} onClose={() => setActiveReplay(null)} />;
+    return (
+      <Suspense
+        fallback={
+          <main className="lobby-shell">
+            <section className="waiting-room-panel">
+              <p>正在載入牌譜回放…</p>
+            </section>
+          </main>
+        }
+      >
+        <LazyReplayViewer record={activeReplay} onClose={() => setActiveReplay(null)} />
+      </Suspense>
+    );
   }
 
   // 1. Online Waiting Room
@@ -216,13 +243,15 @@ export function App() {
           onOpenReplayList={() => setShowReplayList(true)}
         />
         {showReplayList && (
-          <ReplayListModal
-            onSelectReplay={(rec) => {
-              setShowReplayList(false);
-              setActiveReplay(rec);
-            }}
-            onClose={() => setShowReplayList(false)}
-          />
+          <Suspense fallback={null}>
+            <LazyReplayListModal
+              onSelectReplay={(rec) => {
+                setShowReplayList(false);
+                setActiveReplay(rec);
+              }}
+              onClose={() => setShowReplayList(false)}
+            />
+          </Suspense>
         )}
       </>
     );
@@ -257,33 +286,35 @@ export function App() {
 
   return (
     <div className="table-viewport">
-      <MahjongTableCanvas
-        view={view}
-        selectedTileId={activeSelectedTileId}
-        highlightKind={highlightKind}
-        lastDiscard={activeLastDiscard}
-        isDealing={activeIsDealing}
-        dealEpoch={activeDealEpoch}
-        onDealComplete={activeFinishDealing}
-        tenpaiHints={activeTenpaiHints}
-        onSelectTile={(id) => {
-          if (activeIsDealing) return;
-          setActiveSelectedTileId((prev) => (prev === id ? null : id));
-        }}
-        onHoverTile={(id) => {
-          if (activeIsDealing) return;
-          setHoveredTileId(id);
-        }}
-        onDiscardTile={(id) => {
-          if (activeIsDealing) return;
-          setHoveredTileId(null);
-          activeDispatch({
-            type: 'discard',
-            seat: view.viewerSeat,
-            tile: id,
-          });
-        }}
-      />
+      <Suspense fallback={null}>
+        <LazyMahjongTableCanvas
+          view={view}
+          selectedTileId={activeSelectedTileId}
+          highlightKind={highlightKind}
+          lastDiscard={activeLastDiscard}
+          isDealing={activeIsDealing}
+          dealEpoch={activeDealEpoch}
+          onDealComplete={activeFinishDealing}
+          tenpaiHints={activeTenpaiHints}
+          onSelectTile={(id) => {
+            if (activeIsDealing) return;
+            setActiveSelectedTileId((prev) => (prev === id ? null : id));
+          }}
+          onHoverTile={(id) => {
+            if (activeIsDealing) return;
+            setHoveredTileId(id);
+          }}
+          onDiscardTile={(id) => {
+            if (activeIsDealing) return;
+            setHoveredTileId(null);
+            activeDispatch({
+              type: 'discard',
+              seat: view.viewerSeat,
+              tile: id,
+            });
+          }}
+        />
+      </Suspense>
 
       <SeatHud
         view={view}

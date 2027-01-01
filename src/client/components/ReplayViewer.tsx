@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { projectViewForSeat, type Seat, type TileId } from '../../engine';
 import { getCharacterById, type CharacterProfile } from '../characters';
 import {
   buildReplayTimeline,
+  clampReplayStep,
   exportReplayJson,
   summarizeReplayResult,
   type ReplayRecord,
@@ -28,7 +29,7 @@ export function ReplayViewer({ record, onClose }: ReplayViewerProps) {
     }
   }, [record]);
 
-  if (!frames) {
+  if (!frames || frames.length === 0) {
     return (
       <main className="lobby-shell">
         <section className="waiting-room-panel">
@@ -38,7 +39,14 @@ export function ReplayViewer({ record, onClose }: ReplayViewerProps) {
       </main>
     );
   }
-  return <ReplayTable record={record} frames={frames} onClose={onClose} />;
+  return (
+    <ReplayTable
+      key={`${record.id}-${record.createdAt}`}
+      record={record}
+      frames={frames}
+      onClose={onClose}
+    />
+  );
 }
 
 function ReplayTable({ record, frames, onClose }: ReplayViewerProps & {
@@ -49,6 +57,8 @@ function ReplayTable({ record, frames, onClose }: ReplayViewerProps & {
   const [playing, setPlaying] = useState(false);
   const [speedMs, setSpeedMs] = useState<number>(650);
   const [copiedJson, setCopiedJson] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
+  const exportUrlRef = useRef<string | null>(null);
 
   const characters = useMemo(
     () =>
@@ -61,7 +71,7 @@ function ReplayTable({ record, frames, onClose }: ReplayViewerProps & {
     [record.seatCharacterIds],
   );
 
-  const clampedStep = Math.min(step, Math.max(0, frames.length - 1));
+  const clampedStep = clampReplayStep(step, frames.length);
   const curFrame = frames[clampedStep];
 
   const view = useMemo(
@@ -86,6 +96,12 @@ function ReplayTable({ record, frames, onClose }: ReplayViewerProps & {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (target?.closest('input, textarea, select, button, a')) return;
       if (e.key === ' ') {
         e.preventDefault();
         if (clampedStep >= frames.length - 1) setStep(0);
@@ -98,28 +114,46 @@ function ReplayTable({ record, frames, onClose }: ReplayViewerProps & {
         e.preventDefault();
         setPlaying(false);
         setStep((s) => Math.min(frames.length - 1, s + 1));
-      } else if (e.key === 'Escape') {
-        onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [clampedStep, frames.length, onClose]);
 
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      if (exportUrlRef.current !== null) URL.revokeObjectURL(exportUrlRef.current);
+    };
+  }, []);
+
   const handleExport = async () => {
     const json = exportReplayJson(record);
     try {
       await navigator.clipboard.writeText(json);
       setCopiedJson(true);
-      window.setTimeout(() => setCopiedJson(false), 1800);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedJson(false);
+      }, 1800);
     } catch {
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = `twmj-replay-${record.id}.json`;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      if (exportUrlRef.current !== null) URL.revokeObjectURL(exportUrlRef.current);
+      exportUrlRef.current = url;
+      window.setTimeout(() => {
+        if (exportUrlRef.current === url) {
+          URL.revokeObjectURL(url);
+          exportUrlRef.current = null;
+        }
+      }, 0);
     }
   };
 
@@ -168,7 +202,7 @@ function ReplayTable({ record, frames, onClose }: ReplayViewerProps & {
           value={clampedStep}
           onChange={(e) => {
             setPlaying(false);
-            setStep(Number(e.target.value));
+            setStep(clampReplayStep(Number(e.target.value), frames.length));
           }}
           className="replay-scrubber"
           aria-label="牌譜進度條"
