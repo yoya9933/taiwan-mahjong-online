@@ -34,7 +34,7 @@ export function ReplayViewer({ record, onClose }: ReplayViewerProps) {
       <main className="lobby-shell">
         <section className="waiting-room-panel">
           <p role="alert">牌譜資料不完整或規則版本不相容，無法重播。</p>
-          <button className="btn-secondary" onClick={onClose}>返回</button>
+          <button type="button" className="btn-secondary" onClick={onClose}>返回</button>
         </section>
       </main>
     );
@@ -213,6 +213,7 @@ function ReplayTable({ record, frames, onClose }: ReplayViewerProps & {
             <button
               type="button"
               className="replay-ctrl-btn"
+              aria-label="回到最開始"
               onClick={() => {
                 setPlaying(false);
                 setStep(0);
@@ -253,6 +254,7 @@ function ReplayTable({ record, frames, onClose }: ReplayViewerProps & {
             <button
               type="button"
               className="replay-ctrl-btn"
+              aria-label="切換播放速度"
               onClick={() => setSpeedMs((ms) => (ms === 650 ? 320 : ms === 320 ? 1100 : 650))}
             >
               {speedMs === 320 ? '2x' : speedMs === 1100 ? '0.6x' : '1x'}
