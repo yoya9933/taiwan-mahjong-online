@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10343d" />
+      <stop offset="100%" stop-color="#0b202b" />
+    </linearGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f3d27a" />
+      <stop offset="100%" stop-color="#c99235" />
+    </linearGradient>
+    <linearGradient id="tile" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fffdf7" />
+      <stop offset="100%" stop-color="#efe8d6" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="url(#gold)" stroke-width="3.5" />
+  <!-- 3D mahjong tile jade rim -->
+  <rect x="14" y="13" width="36" height="42" rx="7" fill="#0d9468" />
+  <!-- Ivory tile face -->
+  <rect x="14" y="9" width="36" height="41" rx="7" fill="url(#tile)" stroke="#d9a74a" stroke-width="1.2" />
+  <rect x="17" y="12" width="30" height="35" rx="4.5" fill="none" stroke="rgba(16,185,129,0.22)" stroke-width="1" />
+  <text
+    x="32"
+    y="39"
+    text-anchor="middle"
+    fill="#0a7c4f"
+    font-size="27"
+    font-weight="900"
+    font-family="Noto Sans TC, Microsoft JhengHei, PingFang TC, sans-serif"
+  >發</text>
+</svg>
