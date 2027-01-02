@@ -18,6 +18,8 @@ import { handleTableShortcutKey } from './tableShortcuts';
 import { useOnlineRoom } from './useOnlineRoom';
 import { useSinglePlayerGame } from './useSinglePlayerGame';
 
+declare const __APP_VERSION__: string;
+
 const LazyReplayListModal = lazy(() =>
   import('./components/ReplayListModal').then((module) => ({
     default: module.ReplayListModal,
@@ -37,6 +39,11 @@ const LazyMahjongTableCanvas = lazy(() =>
 );
 
 export function App() {
+  const versionBadge = (
+    <div className="app-version-badge" aria-label="版本號">
+      v{__APP_VERSION__}
+    </div>
+  );
   const single = useSinglePlayerGame();
   const online = useOnlineRoom();
   const [hoveredTileId, setHoveredTileId] = useState<TileId | null>(null);
@@ -175,35 +182,41 @@ export function App() {
   // 0. Interactive Replay Playback Mode
   if (activeReplay) {
     return (
-      <Suspense
-        fallback={
-          <main className="lobby-shell">
-            <section className="waiting-room-panel">
-              <p>正在載入牌譜回放…</p>
-            </section>
-          </main>
-        }
-      >
-        <LazyReplayViewer record={activeReplay} onClose={() => setActiveReplay(null)} />
-      </Suspense>
+      <>
+        <Suspense
+          fallback={
+            <main className="lobby-shell">
+              <section className="waiting-room-panel">
+                <p>正在載入牌譜回放…</p>
+              </section>
+            </main>
+          }
+        >
+          <LazyReplayViewer record={activeReplay} onClose={() => setActiveReplay(null)} />
+        </Suspense>
+        {versionBadge}
+      </>
     );
   }
 
   // 1. Online Waiting Room
   if (online.room && online.room.phase === 'waiting') {
     return (
-      <WaitingRoom
-        room={online.room}
-        mySeat={online.mySeat}
-        error={online.error}
-        reconnectExhausted={online.reconnectExhausted}
-        onManualReconnect={online.manualReconnect}
-        onSit={online.sit}
-        onToggleReady={online.toggleReady}
-        onUpdateConfig={online.updateConfig}
-        onStartMatch={online.startMatch}
-        onLeave={online.leaveRoom}
-      />
+      <>
+        <WaitingRoom
+          room={online.room}
+          mySeat={online.mySeat}
+          error={online.error}
+          reconnectExhausted={online.reconnectExhausted}
+          onManualReconnect={online.manualReconnect}
+          onSit={online.sit}
+          onToggleReady={online.toggleReady}
+          onUpdateConfig={online.updateConfig}
+          onStartMatch={online.startMatch}
+          onLeave={online.leaveRoom}
+        />
+        {versionBadge}
+      </>
     );
   }
 
@@ -231,6 +244,7 @@ export function App() {
             />
           </Suspense>
         )}
+        {versionBadge}
       </>
     );
   }
@@ -364,6 +378,7 @@ export function App() {
       {isOnlinePlaying && online.reconnectExhausted && (
         <ReconnectBanner onReconnect={online.manualReconnect} onLeave={online.leaveRoom} />
       )}
+      {versionBadge}
     </div>
   );
 }
